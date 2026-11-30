@@ -787,6 +787,26 @@ a.vt-cta{display:inline-flex;align-items:center;text-decoration:none}
 @media (max-width:700px){.vt-slide .vt-precio{font-size:40px;padding:5px 12px 7px}}
 /* Celular: la diapositiva crece con su texto (el precio de la promo no se corta) */
 @media (max-width:700px){.vt-slide{aspect-ratio:auto;min-height:0}.vt-slide figcaption{position:relative;min-height:300px}.vt-slide .vt-letra{font-size:10.5px}}
+/* Ofertas pack de 6 (30/11/2026): en la vitrina del celular se ve la persona con el pack (lado derecho de la foto);
+   arriba de «Ofertas y promos», los carteles con su botón para agregar (4 columnas, 2 en tablet y carrusel con el dedo en el celular) */
+@media (max-width:700px){.vt-of>img{object-position:100% 50%}}
+.ofpack{margin:4px 0 16px}
+.ofp-cab{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin:0 2px 10px}
+.ofp-cab b{font-family:var(--display);font-size:clamp(19px,2.2vw,24px);color:var(--campo)}
+.ofp-cab span{padding:4px 10px;border-radius:999px;background:var(--campo);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.ofp-fila{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ofp{display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:18px;background:#fff;border:1.5px solid var(--borde);box-shadow:0 10px 22px -18px rgba(0,0,0,.6);transition:border-color .2s}
+.ofp.on{border-color:var(--campo)}
+#carta .ofp.agregado{animation:tarjetaOk .9s ease-out}
+.ofp img{display:block;width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:12px}
+.ofp .paso{justify-content:space-between}
+.ofp .paso .cant{flex:1;min-width:0;height:44px}
+.ofp .paso:not(.vacio) button{width:44px;height:44px;flex:none}
+.ofp .paso.vacio .menos,.ofp .paso.vacio .cant{display:none}
+.ofp .paso.vacio .mas{width:100%;height:46px;border-radius:12px;font-family:inherit;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:6px}
+.ofp .paso.vacio .mas::after{content:"Agregar al pedido";font-size:15px}
+@media (max-width:900px){.ofp-fila{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.ofp-fila{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;margin:0 -12px;padding:0 12px 6px;scrollbar-width:none}.ofp-fila::-webkit-scrollbar{display:none}.ofp{flex:0 0 76%;scroll-snap-align:center}}
 /* Pedidos favoritos */
 .cu-guardar{display:grid;grid-template-columns:1fr auto;gap:8px}
 .cu-guardar input{min-height:48px;padding:8px 12px;border:1.5px solid var(--borde);border-radius:12px;font-family:inherit;font-size:16px;background:#fff}
@@ -1897,7 +1917,7 @@ const LOCALES = {
       {cod:"BEB004",cat:"Bebidas y jugos",nombre:"Agua Vital sin gas 1,6 l",detalle:"Precio por unidad · paquete de 6 u",precio:720,upp:6,nuevo:true,foto:"../img/productos/fotos/BEB004.webp"},
       {cod:"BEB005",cat:"Bebidas y jugos",nombre:"Coca-Cola 591 cc",detalle:"Precio por unidad · paquete de 6 u",precio:1190,upp:6,nuevo:true,foto:"../img/productos/fotos/BEB005.webp"},
       {cod:"BEB006",cat:"Bebidas y jugos",nombre:"Coca-Cola 1,5 l",detalle:"Precio por unidad · paquete de 6 u",precio:2240,upp:6,nuevo:true,foto:"../img/productos/fotos/BEB006.webp"},
-      {cod:"BEB007",cat:"Bebidas y jugos",nombre:"Coca-Cola 3 l",detalle:"Precio por unidad · paquete de 6 u",precio:3400,upp:6,nuevo:true,foto:"../img/productos/fotos/BEB007.webp"},
+      {cod:"BEB007",cat:"Bebidas y jugos",nombre:"Coca-Cola 3 l",detalle:"Precio por unidad · paquete de 6 u",precio:3400,upp:6,nuevo:true,aviso:"Pack de 6 en oferta a $17.650 en «Ofertas y promos», hasta agotar stock.",foto:"../img/productos/fotos/BEB007.webp"},
       {cod:"BEB008",cat:"Bebidas y jugos",nombre:"Fanta naranja 1,5 l",detalle:"Precio por unidad · paquete de 6 u",precio:2240,upp:6,nuevo:true,foto:"../img/productos/fotos/BEB008.webp"},
       {cod:"BEB009",cat:"Bebidas y jugos",nombre:"Sprite 1,5 l",detalle:"Precio por unidad · paquete de 6 u",precio:2220,upp:6,nuevo:true,foto:"../img/productos/fotos/BEB009.webp"},
       {cod:"BEB010",cat:"Bebidas y jugos",nombre:"Sprite 3 l",detalle:"Precio por unidad · paquete de 6 u",precio:2590,upp:6,nuevo:true,foto:"../img/productos/fotos/BEB010.webp"},
@@ -2357,6 +2377,16 @@ L.productos.push({cod:"PROMO-GYMBRO",cat:"Promos",nombre:"Promo Gym Bro: bandeja
 L.productos.push({cod:"PROMO-EXTRA-RC",cat:"Promos",nombre:"Promo huevo extra + queso chanco Río Cruces ¼ kg",detalle:"Bandeja de 30 huevos extra (blanco o café) y ¼ kg de queso chanco Río Cruces · 5 % menos que por separado",precio:7450,fav:true,promo:true,foto:"../img/huevos-blancos-bandeja.jpg"});
 L.productos.push({cod:"PROMO-EXTRA-DI",cat:"Promos",nombre:"Promo huevo extra + queso chanco Don Isidro ¼ kg",detalle:"Bandeja de 30 huevos extra (blanco o café) y ¼ kg de queso chanco Don Isidro · 5 % menos que por separado",precio:7400,fav:true,promo:true,foto:"../img/huevos-blancos-bandeja.jpg"});
 L.productos.push({cod:"PROMO-BASURA-3",cat:"Promos",nombre:"Promo bolsa de basura 50 × 70: 3 rollos",detalle:"3 rollos de bolsa de basura 50 × 70 (sale a $463 el rollo)",precio:1390,fav:true,promo:true});
+/* Ofertas pack de 6, hasta agotar stock (David, 30/11/2026): precio del pack fijado por David (cerca de 15 % de margen sobre la venta).
+   Cartel 4:5 (el mismo de Instagram), foto del pack y fondo para la vitrina en img/ofertas. Se ven arriba en «Ofertas y promos» y en la vitrina. */
+const PACKS6=[
+  {cod:"PROMO-PACK6-COCA3L",nombre:"Oferta pack de 6 Coca-Cola 3 L",corto:"Coca-Cola 3 L",precio:17650,img:"pack6-coca-cola-3l"},
+  {cod:"PROMO-PACK6-COCA591",nombre:"Oferta pack de 6 Coca-Cola 591 cc",corto:"Coca-Cola 591 cc",precio:6800,img:"pack6-coca-cola-591"},
+  {cod:"PROMO-PACK6-BENED-CG",nombre:"Oferta pack de 6 agua Benedictino con gas 3 L",corto:"Benedictino con gas 3 L",precio:6350,img:"pack6-benedictino-con-gas"},
+  {cod:"PROMO-PACK6-BENED-SG",nombre:"Oferta pack de 6 agua Benedictino sin gas 3 L",corto:"Benedictino sin gas 3 L",precio:6350,img:"pack6-benedictino-sin-gas"}
+];
+PACKS6.forEach(o=>{o.cu=Math.round(o.precio/6);const f=`../img/ofertas/${o.img}`;
+  L.productos.push({cod:o.cod,cat:"Promos",nombre:o.nombre,detalle:`6 botellas · sale a ${clp(o.cu)} c/u`,precio:o.precio,fav:true,promo:true,aviso:"Precio hasta agotar stock.",foto:f+"-foto.webp",fotos:[f+"-foto.webp",f+".webp"]})});
 /* Huevos: la misma foto para todos los calibres (bandeja de huevos blancos o café, según el color) */
 L.productos.forEach(p=>{if(p.foto||p.cat!=="Huevos")return;p.foto=/caf[eé]|color|rojo|marr[oó]n|novogen/i.test(p.nombre)?"../img/huevos-cafe-bandeja.jpg":"../img/huevos-blancos-bandeja.jpg"});
 /* Foto por caja (vista «por caja» de las páginas de huevos; David, 19/11/2026): huevos de color, todos los tamaños con la misma foto */
@@ -3045,6 +3075,8 @@ function mostrarLista(titulo,prods,vacio){const res=$("resBusca");if(!res)return
   $("carta").prepend(barra);
   /* Vitrina: fotos reales de la avícola (más adelante, las ofertas especiales del mes con sus propias fotos) */
   const VITRINA=[
+    /* Ofertas pack de 6 (David, 30/11/2026): van primero; en el celular la foto se corre a la derecha (ahí está la persona con el pack) */
+    ...PACKS6.map(o=>({img:`../img/ofertas/${o.img}-vitrina.webp`,et:"Oferta · hasta agotar stock",pe:"Pack de 6",precio:clp(o.precio),tit:`${o.corto}, pack de 6`,txt:`Sale a ${clp(o.cu)} cada botella. Precio hasta agotar stock.`,alt:`Persona sonriendo con un pack de 6 ${o.corto} en un almacén.`,ir:"g-ofertas-y-promos",cta:"Ver la oferta",of:true})),
     {img:"../img/huevos-cafe-bandeja.jpg",et:"Oferta del mes",precio:"$1.990",tit:"Huevo tercera, bandeja de 30",txt:"En blanco o café. Y 2 bandejas por $2.990. 1 promo por cliente al día. Precio de apertura, hasta agotar stock.",alt:"Bandeja de huevos café.",ir:"g-ofertas-y-promos",cta:"Ver la oferta"},
     {img:"../img/huevos-blancos-bandeja.jpg",et:"Promo Gym Bro",precio:"$3.800",tit:"Bandeja de huevo tercera + una Monster",txt:"Para quienes no omiten el entrenamiento de piernas: una bandeja de 30 huevos tercera junto con una Monster Ultra, la blanca sin azúcar.",alt:"Bandeja de huevos blancos.",extra:"../img/productos/monster.webp",wa:"https://wa.me/56933903395?text=Hola%2C%20quiero%20la%20Promo%20Gym%20Bro%3A%20bandeja%20de%2030%20huevos%20tercera%20%2B%20Monster%20Ultra%20blanca%2C%20a%20%243.800.",letra:"La bebida energética no se recomienda para menores de 18 años, embarazadas ni personas sensibles a la cafeína."},
     {img:"../img/avicola-pabellon-silos.jpg",et:"Nuestra avícola",tit:"Del campo de Oro Verde a tu mesa",txt:"Nuestro pabellón nuevo y sus silos, en las afueras de Chillán.",alt:"Pabellón nuevo de la avícola, de techo rojo, con dos silos metálicos bajo un cielo azul.",ali:true},
@@ -3054,10 +3086,19 @@ function mostrarLista(titulo,prods,vacio){const res=$("resBusca");if(!res)return
     {img:"../img/fabrica-nueva-vista.jpg",et:"ALL FOOD",tit:"Hacemos el alimento de nuestras aves",txt:"Nuestra fábrica de alimentos está creciendo.",alt:"Obra de la fábrica nueva con tres silos metálicos."}
   ];
   const vit=document.createElement("section");vit.className="vitrina";vit.setAttribute("aria-roledescription","carrusel");vit.setAttribute("aria-label","Desde nuestra avícola");
-  vit.innerHTML='<div class="vt-pista">'+VITRINA.map((v,i)=>`<figure class="vt-slide" role="group" aria-roledescription="diapositiva" aria-label="${i+1} de ${VITRINA.length}"${i?' aria-hidden="true"':""}><img src="${v.img}" alt="${v.alt}" loading="${i?"lazy":"eager"}">${v.extra?`<img class="vt-extra" src="${v.extra}" alt="Lata de Monster Ultra blanca, sin azúcar." loading="${i?"lazy":"eager"}">`:""}<figcaption><small>${v.et}</small>${v.precio?`<span class="vt-precio"><small>Precio</small>${v.precio}</span>`:""}<b>${v.tit}</b><span>${v.txt}</span>${v.letra?`<em class="vt-letra">${v.letra}</em>`:""}${v.wa?`<a class="vt-cta" href="${v.wa}" target="_blank" rel="noopener">Pedir por WhatsApp</a>`:v.ir?`<button type="button" class="vt-cta" data-sec="${v.ir}">${v.cta||"Ver productos"}</button>`:v.avi?'<button type="button" class="vt-cta" data-vavi="1">Pedir pollitas</button>':v.ali?'<button type="button" class="vt-cta" data-vavi="ali">Ver productos</button>':""}</figcaption></figure>`).join("")+'</div>'
+  vit.innerHTML='<div class="vt-pista">'+VITRINA.map((v,i)=>`<figure class="vt-slide${v.of?" vt-of":""}" role="group" aria-roledescription="diapositiva" aria-label="${i+1} de ${VITRINA.length}"${i?' aria-hidden="true"':""}><img src="${v.img}" alt="${v.alt}" loading="${i?"lazy":"eager"}">${v.extra?`<img class="vt-extra" src="${v.extra}" alt="Lata de Monster Ultra blanca, sin azúcar." loading="${i?"lazy":"eager"}">`:""}<figcaption><small>${v.et}</small>${v.precio?`<span class="vt-precio"><small>${v.pe||"Precio"}</small>${v.precio}</span>`:""}<b>${v.tit}</b><span>${v.txt}</span>${v.letra?`<em class="vt-letra">${v.letra}</em>`:""}${v.wa?`<a class="vt-cta" href="${v.wa}" target="_blank" rel="noopener">Pedir por WhatsApp</a>`:v.ir?`<button type="button" class="vt-cta" data-sec="${v.ir}">${v.cta||"Ver productos"}</button>`:v.avi?'<button type="button" class="vt-cta" data-vavi="1">Pedir pollitas</button>':v.ali?'<button type="button" class="vt-cta" data-vavi="ali">Ver productos</button>':""}</figcaption></figure>`).join("")+'</div>'
     +'<button type="button" class="vt-fl vt-ant" aria-label="Foto anterior">‹</button><button type="button" class="vt-fl vt-sig" aria-label="Foto siguiente">›</button>'
     +'<div class="vt-puntos">'+VITRINA.map((v,i)=>`<button type="button" aria-label="Ver foto ${i+1}"${i?"":' aria-current="true"'}></button>`).join("")+'</div>';
   barra.before(vit);
+  /* Ofertas pack de 6 arriba de «Ofertas y promos», la primera página del catálogo (David, 30/11/2026): los mismos carteles de
+     Instagram, cada uno con su botón para agregarlo al pedido (usa el carro de siempre: data-cod / data-q, como las tarjetas) */
+  (()=>{const g=$("g-"+slug(FAV)),h=g&&g.querySelector("h2");if(!h||!PACKS6.length)return;
+    const s=document.createElement("div");s.className="ofpack";
+    s.innerHTML='<p class="ofp-cab"><b>Packs de 6 en oferta</b><span>Hasta agotar stock</span></p><div class="ofp-fila">'+PACKS6.map(o=>`<article class="ofp" data-prod="${o.cod}">
+      <img src="../img/ofertas/${o.img}.webp" alt="${o.nombre}: ${clp(o.precio)} el pack, sale a ${clp(o.cu)} cada botella. Precio hasta agotar stock." width="800" height="1000" loading="lazy">
+      <div class="paso vacio"><button class="menos" data-cod="${o.cod}" data-d="-1" aria-label="Quitar ${o.nombre}">−</button><input class="cant" type="number" inputmode="numeric" min="0" step="1" data-q="${o.cod}" value="0" aria-label="Cantidad de ${o.nombre}"><button class="mas" data-cod="${o.cod}" data-d="1" aria-label="Agregar ${o.nombre}">+</button></div>
+    </article>`).join("")+'</div>';
+    h.after(s)})();
   (()=>{const pista=vit.querySelector(".vt-pista"),sl=[...vit.querySelectorAll(".vt-slide")],pt=[...vit.querySelectorAll(".vt-puntos button")];let i=0,auto=0;
     const ir=k=>{i=(k+sl.length)%sl.length;pista.style.transform=`translate3d(${-i*100}%,0,0)`;sl.forEach((x,j)=>x.setAttribute("aria-hidden",String(j!==i)));pt.forEach((x,j)=>x.setAttribute("aria-current",String(j===i)))};
     const reloj=()=>{clearInterval(auto);if(!matchMedia("(prefers-reduced-motion:reduce)").matches)auto=setInterval(()=>ir(i+1),5500)};
