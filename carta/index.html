@@ -1980,6 +1980,10 @@ const LOCALES = {
       // Nombres según el envase: el de 500 g es «Queso de fundo laminado» (el de 250 g es «mantecoso laminado») y el ahumado es marca Los Tilos (Comercial de Campo, la misma de El Roble).
       {cod:"LAC028",cat:"Lácteos",nombre:"Queso de fundo laminado El Roble 500 g",detalle:"Precio por unidad",precio:5800,nuevo:true,foto:"../img/productos/fotos/LAC028.webp"},
       {cod:"LAC027",cat:"Lácteos",nombre:"Queso fundido ahumado Los Tilos 150 g",detalle:"Precio por unidad",precio:2100,nuevo:true,foto:"../img/productos/fotos/LAC027.webp"},
+      // 01/12/2026, categoría nueva «Panadería» (Despensa). David: «súbelo al catálogo como pan vegano con semilla … $3440» (con 2 fotos), «el pan002 es el con semilla»
+      // y «el pan001 es pan normal surtido paolita, súbelo al catálogo y le pones el mismo precio» (el de la lista Emporio de MyPyme: $2.190 el kilo; sin foto).
+      {cod:"PAN001",cat:"Panadería",nombre:"Pan surtido Paolita",detalle:"Precio por kilo",precio:2190,nuevo:true},
+      {cod:"PAN002",cat:"Panadería",nombre:"Pan vegano con semillas",detalle:"Precio por unidad",precio:3440,nuevo:true,foto:"../img/productos/fotos/PAN002.webp",fotos:["../img/productos/fotos/PAN002.webp","../img/productos/fotos/PAN002-2.webp"]},
       // 23/11/2026 (David: «estos son todos los códigos, porque faltan congelados y cecinas»): productos nuevos de la planilla 13, código = el de MyPyme,
       // precio = «Precio venta» de la planilla 13; las cecinas por kilo se venden en ¼ kg o 1 kg (el ¼ kg es el de la planilla, columna «Observaciones»).
       {cod:"CEC001",cat:"Cecinas",nombre:"Jamón pierna sándwich Receta del Abuelo",detalle:"Precio por kilo",precio:11400,bolsas:[[250,2950],[1000,11400]],porcion:true,nuevo:true,foto:"../img/productos/fotos/CEC001.webp"},
@@ -2432,7 +2436,7 @@ if(KEY==="emporio")ALIMENTOS.forEach(a=>{
   L.productos.push({cod,cat:a.g,nombre,detalle:"Precio por "+String(a.d).toLowerCase(),precio:a.p,tramos,uni:"saco",alimento:true});
 });
 /* Íconos de las secciones nuevas (19/11/2026): bebidas y quesos usan los dibujos que ya existían */
-ICONOS["Bebidas y jugos"]=ICONOS.Bebidas;L.productos.forEach(p=>{if(/^queso/i.test(p.nombre)&&!p.icono)p.icono="Quesos"});
+ICONOS["Bebidas y jugos"]=ICONOS.Bebidas;ICONOS["Panadería"]=ICONOS.Pan;L.productos.forEach(p=>{if(/^queso/i.test(p.nombre)&&!p.icono)p.icono="Quesos"});
 /* Fotos del 22/11/2026 (David: «que no quede ningún espacio sin imagen de productos»): fotos reales de David, de un producto hermano
    o referenciales de internet (con la leyenda «Foto referencial»; créditos en legal.html). Archivo: img/productos/fotos/<código>.webp.
    David las irá cambiando: basta con reemplazar el archivo o poner «foto» en el producto. */
@@ -2587,7 +2591,7 @@ const favs=visibles.filter(p=>p.fav||p.oferta!=null);
 const FAMILIAS=[
   ["Huevos",["Huevos blancos","Huevos de color","Huevos Novogen","Huevos trizados","Huevos","Hueveras"]],
   ["Alimento para aves",["Alimentos","Núcleos y aditivos"]],
-  ["Despensa",["Lácteos","Cecinas","Congelados","Abarrotes","Bebidas y jugos","Frutas en conserva","Mariscos y atún","Golosinas"]], // 3.ª familia y Lácteos primero (David, 21/11/2026)
+  ["Despensa",["Lácteos","Panadería","Cecinas","Congelados","Abarrotes","Bebidas y jugos","Frutas en conserva","Mariscos y atún","Golosinas"]], // 3.ª familia y Lácteos primero (David, 21/11/2026)
   ["Plásticos",["Envases","Contenedores","Cúpulas","Potes","Salseros"]],
   ["Cartón",["Cajas de cartón","Bandejas de cartón","Bowls y conos de cartón"]],
   ["Aluminio",["Envases de aluminio","Foil y moldes de aluminio"]],
@@ -2847,7 +2851,7 @@ const FOTOS={"Huevos blancos":"huevos-blancos-bandeja.jpg","Huevos de color":"hu
 ["Envases","Contenedores","Cúpulas","Potes","Salseros","Bolsas","Sacos y mallas","Papeles y film","Vasos","Platos","Cubiertos y servilletas","Bombillas, brochetas y palitos"].forEach(c=>{FOTOS[c]="fondo-plasticos.webp"});
 ["Envases de aluminio","Foil y moldes de aluminio"].forEach(c=>{FOTOS[c]="fondo-aluminio.webp"});
 ["Cajas de cartón","Bandejas de cartón","Bowls y conos de cartón"].forEach(c=>{FOTOS[c]="fondo-carton.webp"}); // papel arrugado, foto de SJ Objio en Unsplash (licencia Unsplash)
-["Abarrotes","Bebidas y jugos","Frutas en conserva","Mariscos y atún","Lácteos","Golosinas"].forEach(c=>{FOTOS[c]="fondo-despensa.webp"});
+["Abarrotes","Bebidas y jugos","Frutas en conserva","Mariscos y atún","Lácteos","Panadería","Golosinas"].forEach(c=>{FOTOS[c]="fondo-despensa.webp"});
 ["Bolsas de basura","Traperos","Detergentes y cloro","Papel higiénico y afeitado","Guantes y cofias"].forEach(c=>{FOTOS[c]="fondo-aseo.webp"});
 ["Alimentos","Núcleos y aditivos"].forEach(c=>{FOTOS[c]="fabrica-nueva-silos.jpg"}); // foto propia: silos de la fábrica de alimentos
 const TIPOFONDO={"fondo-plasticos.webp":"mosaico","fondo-aseo.webp":"mosaico","fondo-aluminio.webp":"metal","fondo-carton.webp":"papel"}; // mosaico: se repite en vez de estirarse; metal: velo más suave y neutro para que se vea el metal
