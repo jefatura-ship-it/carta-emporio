@@ -5,6 +5,15 @@
 <!-- Seguridad: solo se cargan recursos de este mismo sitio (y el registro de clientes en la carta); no se envía la dirección completa a otros sitios -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+<!-- El Catálogo Sabroso vive dentro de la portada, como pestaña «Catálogo» (02/12/2026, David: «quiero que el catalogo deje de estar fuera de la pagina avicolasb.com»).
+     Abierto solo (QR antiguos, enlaces guardados) vuelve a la portada con la pestaña abierta; ?solo=1 lo deja suelto (pruebas).
+     Dentro del recuadro, los enlaces a otras páginas del sitio (portada, legales) se abren en la página completa. -->
+<script>(function(){var dentro;try{dentro=window.top!==window.self}catch(e){dentro=true}
+if(!dentro){if(/[?&]solo=1/.test(location.search))return;var m=location.search.match(/[?&]local=([a-z0-9-]+)/i),k=(m?m[1]:location.hash.slice(1).replace(/[^a-z0-9-]/gi,''))||'emporio';
+  location.replace('../?local='+encodeURIComponent(k.toLowerCase())+'#catalogo');return}
+document.documentElement.classList.add('dentro');
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a||a.target)return;
+  var u=new URL(a.href,location.href);if(u.origin===location.origin&&u.pathname.indexOf('/carta/')!==0)a.target='_top'},true)})()</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1d5c36">
 <title>Catálogo Sabroso · Emporio Sabroso</title>

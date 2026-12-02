@@ -5,13 +5,15 @@
 <!-- Seguridad: solo se cargan recursos de este mismo sitio (y el registro de clientes en la carta); no se envía la dirección completa a otros sitios -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<!-- La carta se mudó a /carta/: los QR y enlaces antiguos (con ?local=…) siguen llevando a la carta -->
-<script>if(/[?&]local=/.test(location.search))location.replace('carta/'+location.search+location.hash)</script>
+<!-- El Catálogo Sabroso se abre como pestaña de esta página (#catalogo, 02/12/2026). Los QR y enlaces con ?local=… abren esa pestaña
+     (y carta/ abierta sola vuelve aquí). Se marca antes de pintar para no mostrar la portada un instante. -->
+<script>(function(){if(/[?&]local=/.test(location.search)&&location.hash!=='#catalogo')history.replaceState(null,'',location.pathname+location.search+'#catalogo');if(location.hash==='#catalogo')document.documentElement.classList.add('cat-abierto')})()</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1a1a1a">
 <title>Del campo a tu mesa · Avícola El Huevo Sabroso y Emporio Sabroso</title>
 <meta name="description" content="Avícola El Huevo Sabroso produce huevos en Oro Verde, Chillán. Emporio Sabroso los vende en Arturo Prat 720, frente al Mercado Techado, junto a abarrotes, envases y desechables.">
-<link rel="icon" href="img/icono.png">
+<link rel="icon" href="img/icono-avicola.png">
+<link rel="apple-touch-icon" href="img/icono-avicola-180.png">
 <!-- Para buscadores y redes: dirección única de la página, vista previa al compartir y datos del negocio -->
 <link rel="canonical" href="https://www.avicolasb.com/">
 <meta property="og:type" content="website">
@@ -76,6 +78,13 @@ p{margin:0 0 12px}
 .nav a:hover{background:#333}
 .nav a.carta{background:var(--crema);color:var(--carbon);padding:12px 22px;font-size:17px;font-weight:600;border-radius:99px}
 .nav a.carta:hover{background:#fff}
+/* Pestaña «Catálogo» (02/12/2026): el Catálogo Sabroso se abre dentro de la página, bajo el menú; el resto de la portada se oculta mientras tanto */
+#catalogo{display:none}
+html.cat-abierto,.cat-abierto body{overflow:hidden;overscroll-behavior:none}
+.cat-abierto main,.cat-abierto .funde{display:none}
+.cat-abierto #catalogo{display:block;position:fixed;z-index:30;top:var(--nav);left:0;right:0;bottom:0;background:#fbf6ec}
+#catalogo iframe{display:block;width:100%;height:100%;border:0}
+.nav a.carta[aria-current="page"]{background:#f9740d;color:#fff}
 @media (max-width:1560px){.nav b{display:none}}
 .nav a.carta{flex:none}
 @media (max-width:640px){.nav a{font-size:15.5px;padding:12px 10px}.nav a.carta{padding:10px 16px;font-size:15.5px}}
@@ -554,9 +563,12 @@ try{if(localStorage.getItem('recorrido')!=='si')document.documentElement.classLi
       <li><a href="#banda">La banda</a></li>
       <li><a href="#donde">Dónde</a></li>
     </ul>
-    <a class="carta" href="carta/?local=emporio">Ver el Catálogo Sabroso</a>
+    <a class="carta" href="#catalogo">Ver el Catálogo Sabroso</a>
   </div>
 </nav>
+
+<!-- Pestaña «Catálogo»: el Catálogo Sabroso dentro de la página; el recuadro se carga recién al abrirla -->
+<section id="catalogo" aria-label="Catálogo Sabroso"><iframe title="Catálogo Sabroso de Emporio Sabroso" allow="clipboard-write; web-share"></iframe></section>
 
 <main>
 <!-- =================== AVÍCOLA EL HUEVO SABROSO =================== -->
@@ -917,7 +929,7 @@ try{if(localStorage.getItem('recorrido')!=='si')document.documentElement.classLi
       <p class="bajada">Huevos, abarrotes, envases y desechables. Compre por unidad, por paquete o al por mayor.</p>
       <p class="estado" id="estado">Abrimos el lunes 23 de noviembre de 2026</p>
       <div class="acciones">
-        <a class="btn prim" href="carta/?local=emporio">Ver el Catálogo Sabroso y pedir</a>
+        <a class="btn prim" href="#catalogo">Ver el Catálogo Sabroso y pedir</a>
         <a class="btn claro" href="#donde">Cómo llegar</a>
       </div>
     </div>
@@ -944,7 +956,7 @@ try{if(localStorage.getItem('recorrido')!=='si')document.documentElement.classLi
       <p id="repDesc"></p>
       <div class="fila">
         <button type="button" class="btn linea" id="repAbrir" aria-pressed="false">Girar y acercar</button>
-        <a class="btn prim" href="carta/?local=emporio">Ver en el Catálogo Sabroso</a>
+        <a class="btn prim" href="#catalogo">Ver en el Catálogo Sabroso</a>
         <span class="n" id="repN"></span>
       </div>
     </div>
@@ -1044,6 +1056,20 @@ try{if(localStorage.getItem('recorrido')!=='si')document.documentElement.classLi
   </div>
 </footer>
 
+<script>/* Pestaña «Catálogo» (02/12/2026): #catalogo muestra el Catálogo Sabroso bajo el menú; cualquier otro enlace la cierra y lleva a su sección */
+(function(){var H=document.documentElement,F=document.querySelector('#catalogo iframe'),B=document.querySelector('.nav a.carta'),T=document.title,y=0;
+function local(){var m=location.search.match(/[?&]local=([a-z0-9-]+)/i);return m?m[1].toLowerCase():'emporio'}
+function ver(){var abierto=H.classList.contains('cat-abierto')&&B.hasAttribute('aria-current');
+  if(location.hash==='#catalogo'){
+    if(!F.getAttribute('src'))F.setAttribute('src','carta/?local='+encodeURIComponent(local()));
+    if(!abierto&&!H.classList.contains('cat-abierto'))y=window.scrollY;
+    H.classList.add('cat-abierto');B.setAttribute('aria-current','page');document.title='Catálogo Sabroso · Emporio Sabroso';
+  }else if(H.classList.contains('cat-abierto')){
+    H.classList.remove('cat-abierto');B.removeAttribute('aria-current');document.title=T;
+    var id=decodeURIComponent(location.hash.slice(1)),el=id&&document.getElementById(id);
+    if(el)el.scrollIntoView({behavior:'instant'});else window.scrollTo({top:y,behavior:'instant'});
+  }}
+addEventListener('hashchange',ver);ver()})()</script>
 <script type="module" src="js/viaje.js"></script>
 </body>
 </html>
