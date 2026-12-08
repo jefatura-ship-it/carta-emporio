@@ -181,6 +181,20 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
 .adm-et{display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:#e6f6ec;color:#14663a;font-size:11.5px;font-weight:800}
 .adm-sis li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--papel);font-size:14px}
 .adm-sis li span{color:var(--suave)}
+#tarAvisos[hidden]{display:none}
+#bTareas.con{border-color:#fff;background:#fff;color:var(--campo)}
+#nTareas:not(:empty){display:inline-block;min-width:22px;margin-left:8px;padding:0 6px;border-radius:999px;background:var(--sol);color:#fff;text-align:center}
+.tar-lista{margin:0;padding:0;list-style:none}
+.tar-lista li{margin:10px 0;padding:12px 14px;border:1.5px solid var(--linea);border-left:6px solid var(--sol);border-radius:12px;background:#fff}
+.tar-lista li.hecha{border-left-color:var(--campo-2);background:var(--papel)}
+.tar-lista b{display:block;font-size:17px;overflow-wrap:anywhere}
+.tar-lista p{margin:4px 0 0;overflow-wrap:anywhere}
+.tar-lista small{display:block;margin-top:6px;color:var(--suave)}
+.tar-lista small.tarde{color:var(--rojo);font-weight:700}
+.tar-acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tar-acc input{flex:1 1 180px;min-height:40px;padding:6px 10px;border:1.5px solid var(--linea);border-radius:10px;font:inherit;font-size:15px}
+.tar-vacio{padding:18px;border:1.5px dashed var(--linea);border-radius:12px;color:var(--suave);text-align:center}
+.tar-avisos{margin:0 0 8px;color:var(--suave)}
 @media (max-width:560px){.adm-form{grid-template-columns:1fr}}
 /* Stock bajo (18/11/2026) */
 .stock{margin:0 0 14px;padding:12px 14px;border:2px solid var(--rojo);border-radius:14px;background:#fff7f6}
@@ -255,6 +269,7 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
   <button type="button" class="sonido" id="bSonido" aria-pressed="false">🔔 Activar sonido</button>
   <button type="button" class="sonido" id="bTransf" data-transf="" title="Copia los datos de la cuenta para pegarlos en el chat del cliente">🏦 Copiar datos de transferencia</button>
   <span class="usuario" id="usuario"></span>
+  <button type="button" class="salir" id="bTareas" hidden>✅ Mis tareas<b id="nTareas"></b></button>
   <button type="button" class="salir" id="bAdmin" hidden>⚙ Administrar</button>
   <button type="button" class="salir" id="bClave" hidden>🔑 Mi clave</button>
   <button type="button" class="salir" id="bSalir" hidden>Salir</button>
@@ -285,6 +300,16 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
     <h3>Sistema</h3>
     <ul class="adm-sis" id="admSis"></ul>
     <p><button type="button" class="b" id="admRecargar">Recargar SabAPP</button></p>
+  </section>
+</div>
+<div class="admin" id="tareas" hidden>
+  <section class="adm-caja" role="dialog" aria-modal="true" aria-labelledby="tarTit">
+    <div class="adm-cab"><h2 id="tarTit">✅ Mis tareas</h2><button type="button" class="b" id="tarCerrar">Cerrar</button></div>
+    <p class="adm-msg" id="tarMsg" role="status" aria-live="polite"></p>
+    <ul class="tar-lista" id="tarLista"></ul>
+    <h3>Avisos en este equipo</h3>
+    <p class="tar-avisos" id="tarAvisosTxt"></p>
+    <p><button type="button" class="b prim" id="tarAvisos" hidden>🔔 Activar avisos</button></p>
   </section>
 </div>
 <div class="ingreso" id="cambio" hidden>
@@ -384,6 +409,7 @@ function servidor(fn, args, ok, mal) {
 function mostrarIngreso(msg) {
   clearTimeout(temporizador);
   $('admin').hidden = true; $('bAdmin').hidden = true; $('bClave').hidden = true; $('cambio').hidden = true;
+  $('tareas').hidden = true; $('bTareas').hidden = true;
   $('ingreso').hidden = false; $('iMsg').textContent = msg || '';
   try { $('iCorreo').value = $('iCorreo').value || localStorage.getItem('sabapp-correo') || ''; } catch (e) {}
   ($('iCorreo').value ? $('iRut') : $('iCorreo')).focus();
@@ -506,14 +532,116 @@ $('bSalir').addEventListener('click', function () {
   mostrarIngreso('Saliste de SabAPP.');
 });
 
+/* ---------- Mis tareas (solo en www.avicolasb.com/sabapp): las crea el Centro de Mando de David ---------- */
+var CLAVE_AVISOS = 'BI0QWMSbvmP7d7THQKuy6Uvgd6UmYBFBvyETYkI-eMof0Y8lG43JxFZY5GmmD6w1TL9AkZCpzwrS2OR60XyprQU'; // pública: la privada está solo en el PC de David
+var tareas = [];
+function tarMsg(t, mal) { $('tarMsg').textContent = t || ''; $('tarMsg').className = 'adm-msg' + (mal ? ' mal' : ''); }
+function tarContador(n) {
+  n = Number(n) || 0;
+  $('bTareas').hidden = false; $('nTareas').textContent = n ? String(n) : ''; $('bTareas').classList.toggle('con', n > 0);
+  $('bTareas').setAttribute('aria-label', 'Mis tareas' + (n ? ': ' + n + (n === 1 ? ' pendiente' : ' pendientes') : ''));
+}
+function tarFecha(ms) {
+  return new Date(ms).toLocaleString('es-CL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+function tarPintar() {
+  var pend = tareas.filter(function (t) { return t.estado === 'Pendiente'; }), hechas = tareas.filter(function (t) { return t.estado === 'Hecha'; });
+  pend.sort(function (a, b) { return (a.vence || 9e15) - (b.vence || 9e15) || a.creada - b.creada; });
+  hechas.sort(function (a, b) { return b.hecha - a.hecha; });
+  var h = pend.map(function (t) {
+    var tarde = t.vence && t.vence < Date.now();
+    return '<li><b>' + esc(t.tarea) + '</b>' + (t.detalle ? '<p>' + esc(t.detalle) + '</p>' : '')
+      + (t.vence ? '<small class="' + (tarde ? 'tarde' : '') + '">' + (tarde ? 'Venció: ' : 'Para: ') + esc(tarFecha(t.vence)) + '</small>' : '')
+      + '<small>De ' + esc(t.origen) + ' · ' + esc(tarFecha(t.creada)) + '</small>'
+      + '<div class="tar-acc"><input maxlength="300" placeholder="Comentario (opcional)" aria-label="Comentario para ' + esc(t.tarea) + '">'
+      + '<button type="button" class="b prim" data-hecha="' + esc(t.codigo) + '">✔ Hecha</button></div></li>';
+  }).join('');
+  if (!pend.length) h = '<li class="tar-vacio">No tienes tareas pendientes.</li>';
+  h += hechas.map(function (t) {
+    return '<li class="hecha"><b>✔ ' + esc(t.tarea) + '</b>' + (t.comentario ? '<p>' + esc(t.comentario) + '</p>' : '') + '<small>Hecha: ' + esc(tarFecha(t.hecha)) + '</small></li>';
+  }).join('');
+  $('tarLista').innerHTML = h;
+  tarContador(pend.length);
+}
+function tarRecibir(j, texto) {
+  if (j && j.ok) { tareas = j.tareas || []; tarPintar(); tarMsg(texto || ''); if ('avisos' in j) tarAvisos(j.avisos); }
+  else if (j && j.cambiar) { $('tareas').hidden = true; mostrarCambio(true); }
+  else tarMsg(j && j.error || 'Sin respuesta', true);
+}
+function tarAbrir() {
+  $('tareas').hidden = false; tarMsg('Cargando…'); tarAvisos(-1);
+  api({ accion: 'tareas', token: sesion }).then(function (j) { tarRecibir(j); }).catch(function () { tarMsg('Sin conexión. Intenta de nuevo.', true); });
+  $('tarCerrar').focus();
+}
+function tarCerrar() { $('tareas').hidden = true; $('bTareas').focus(); }
+$('bTareas').addEventListener('click', tarAbrir);
+$('tarCerrar').addEventListener('click', tarCerrar);
+$('tareas').addEventListener('click', function (e) { if (e.target === $('tareas')) tarCerrar(); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('tareas').hidden) tarCerrar(); });
+$('tarLista').addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('[data-hecha]') : null;
+  if (!b || b.disabled) return;
+  b.disabled = true; tarMsg('Guardando…');
+  var nota = b.parentNode.querySelector('input').value;
+  api({ accion: 'tareaHecha', token: sesion, args: [b.getAttribute('data-hecha'), nota] })
+    .then(function (j) { tarRecibir(j, 'Tarea marcada como hecha.'); if (!(j && j.ok)) b.disabled = false; })
+    .catch(function () { b.disabled = false; tarMsg('Sin conexión. Intenta de nuevo.', true); });
+});
+// Avisos al celular aunque SabAPP esté cerrada (notificaciones push). En el iPhone solo funcionan con SabAPP agregada a inicio.
+function tarAvisosPosibles() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function tarAvisos(enServidor) {
+  var b = $('tarAvisos'), t = $('tarAvisosTxt');
+  var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  var instalada = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  b.hidden = true;
+  if (iphone && !instalada) { t.textContent = 'Para recibir avisos en el iPhone: abre SabAPP en Safari, toca Compartir → «Agregar a inicio» y entra desde ese ícono.'; return; }
+  if (!tarAvisosPosibles()) { t.textContent = 'Este navegador no permite avisos. Igual verás tus tareas aquí y te llegará un correo.'; return; }
+  if (Notification.permission === 'denied') { t.textContent = 'Los avisos están bloqueados para SabAPP. Actívalos en los ajustes de notificaciones de este equipo.'; return; }
+  var activo = false; try { activo = Notification.permission === 'granted' && !!localStorage.getItem('sabapp-aviso'); } catch (e) {}
+  b.hidden = false; b.textContent = activo ? '🔔 Volver a activar avisos' : '🔔 Activar avisos';
+  t.textContent = activo ? 'Este equipo recibe un aviso cuando llega una tarea, aunque SabAPP esté cerrada.' : 'Activa los avisos para que este equipo suene cuando llegue una tarea, aunque SabAPP esté cerrada.';
+}
+function tarBytes(b64) {
+  var s = (b64 + '===='.slice((b64.length + 3) % 4 + 1)).replace(/-/g, '+').replace(/_/g, '/'), bin = atob(s), o = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
+  return o;
+}
+function tarSuscribir() {
+  return navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; })
+    .then(function (reg) { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: tarBytes(CLAVE_AVISOS) }); })
+    .then(function (sus) {
+      var dato = sus.toJSON(), antes = ''; try { antes = localStorage.getItem('sabapp-aviso') || ''; } catch (e) {}
+      if (antes === dato.endpoint + '|' + sesion.slice(0, 8)) return true; // este equipo ya está anotado para esta sesión
+      return api({ accion: 'avisos', token: sesion, args: [dato] }).then(function (j) {
+        if (!(j && j.ok)) throw new Error(j && j.error || 'Sin respuesta');
+        try { localStorage.setItem('sabapp-aviso', dato.endpoint + '|' + sesion.slice(0, 8)); } catch (e) {}
+        return true;
+      });
+    });
+}
+$('tarAvisos').addEventListener('click', function () {
+  tarMsg('Pidiendo permiso…');
+  Notification.requestPermission().then(function (p) {
+    if (p !== 'granted') { tarAvisos(-1); tarMsg('No diste permiso para los avisos.', true); return; }
+    try { localStorage.removeItem('sabapp-aviso'); } catch (e) {}
+    return tarSuscribir().then(function () { tarAvisos(-1); tarMsg('Avisos activados en este equipo.'); });
+  }).catch(function (e) { tarMsg('No se pudieron activar los avisos: ' + (e && e.message || e), true); });
+});
+// Al entrar: abre las tareas si se llegó desde un aviso o un correo, y renueva en silencio el aviso de este equipo.
+function tarAlEntrar() {
+  if (/[?&]tareas=1/.test(location.search)) { try { history.replaceState(null, '', location.pathname); } catch (e) {} tarAbrir(); }
+  if (tarAvisosPosibles() && Notification.permission === 'granted') tarSuscribir().catch(function () {});
+}
+
 function cargar() {
   servidor('panelDatos', [], function (d) { recibir(d); estadoConexion(true); }, function (e) { estadoConexion(false, e); });
 }
 function programar() { clearTimeout(temporizador); temporizador = setTimeout(function () { cargar(); programar(); }, CADA); }
 
 function recibir(d) {
-  if (MODO_API) { $('bAdmin').hidden = !d.admin; $('bClave').hidden = false; }
+  if (MODO_API) { $('bAdmin').hidden = !d.admin; $('bClave').hidden = false; tarContador(d.tareasPend); }
   var primera = !datos;
+  if (MODO_API && primera) tarAlEntrar();
   datos = d;
   $('usuario').textContent = d.usuario;
   var cods = d.pedidos.map(function (p) { return p.codigo; });

@@ -70,6 +70,12 @@ function doPost(e) {
     try { r = sabappApi_(JSON.parse(cuerpoSab)); } catch (err) { r = { ok: false, error: String(err && err.message || err) }; }
     return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
   }
+  // Centro de Mando (el PC de David): tareas del equipo, siempre con su clave
+  if (cuerpoSab.length < 20000 && /"tipo"\s*:\s*"mando"/.test(cuerpoSab)) {
+    let r;
+    try { r = mandoApi_(JSON.parse(cuerpoSab)); } catch (err) { r = { ok: false, error: String(err && err.message || err) }; }
+    return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+  }
   let respuesta = { ok: false };
   const candado = LockService.getScriptLock();
   try {
@@ -454,6 +460,7 @@ function onOpen() {
     .addToUi();
   SpreadsheetApp.getUi().createMenu('SabAPP')
     .addItem('Trabajadores (correo y RUT)', 'abrirTrabajadores')
+    .addItem('Clave del Centro de Mando (crear una nueva)', 'mandoNuevaClave')
     .addToUi();
   SpreadsheetApp.getUi().createMenu('Stock del Emporio')
     .addItem('Cargar stock de MyPyme (pegado en «Carga MyPyme»)', 'cargarStockMyPyme')
@@ -713,7 +720,15 @@ function sabappApi_(d) {
   if (yo.cambiar) return { ok: false, cambiar: true, error: 'Antes de seguir, cree su clave nueva.' };
   const a = Array.isArray(d.args) ? d.args : [];
   const conRol = function (datos) { datos.admin = yo.admin; datos.correo = yo.correo; return { ok: true, datos: datos }; };
-  if (d.accion === 'datos') return conRol(panelDatos_(yo.nombre));
+  if (d.accion === 'datos') {
+    const r = conRol(panelDatos_(yo.nombre));
+    try { r.datos.tareasPend = tareasPendientes_(yo.correo); respaldoTareas_(); } catch (err) { r.datos.tareasPend = 0; } // las tareas nunca frenan los pedidos
+    return r;
+  }
+  // Mis tareas (cada trabajador ve y cambia solo las suyas)
+  if (d.accion === 'tareas') return { ok: true, tareas: misTareas_(yo.correo, true), avisos: avisosDe_(yo.correo).length };
+  if (d.accion === 'tareaHecha') { tareaHecha_(yo.correo, a[0], a[1]); return { ok: true, tareas: misTareas_(yo.correo, false) }; }
+  if (d.accion === 'avisos') { guardarAviso_(yo.correo, a[0]); return { ok: true, avisos: avisosDe_(yo.correo).length }; }
   if (d.accion === 'cambiar') return conRol(panelCambiar_(yo.nombre, a[0], a[1], a[2], a[3], a[4]));
   if (d.accion === 'asignar') return conRol(panelAsignar_(yo.nombre, a[0], a[1], a[2]));
   if (d.accion === 'avisado') return conRol(panelAvisado_(yo.nombre, a[0], a[1]));
@@ -1619,4 +1634,184 @@ function panelStock(codigo, decision) {
   const oc = stockDecidir_(u, codigo, decision);
   const d = panelDatos_(u); d.admin = true; if (oc) d.oc = oc;
   return d;
+}
+
+/* ---------- Tareas del equipo (Centro de Mando → SabAPP «Mis tareas») ----------
+   El Centro de Mando (el PC de David) crea las tareas por mandoApi_ (doPost con tipo «mando» y la clave MANDO_CLAVE de las
+   propiedades del script). Quedan en la hoja «Tareas». Cada trabajador ve solo las suyas en SabAPP › «Mis tareas» y las marca
+   como hechas. El aviso al celular (push) lo manda el PC; si la tarea sigue sin verse a los TAREA_CORREO_MIN minutos, este
+   script envía un correo de respaldo (sin activadores: lo revisa cuando SabAPP o el PC consultan). */
+const HOJA_TAREAS = 'Tareas';
+const COLUMNAS_TAREAS = ['Código', 'Creada', 'Para (correo)', 'Para (nombre)', 'Tarea', 'Detalle', 'Vence', 'Origen', 'Estado', 'Vista', 'Hecha', 'Correo de respaldo', 'Comentario'];
+const CT = {}; COLUMNAS_TAREAS.forEach(function (nombre, i) { CT[nombre] = i + 1; });
+const TAREA_CORREO_MIN = 30, TAREAS_MAX_ENVIO = 20, AVISOS_POR_PERSONA = 3;
+
+function hojaTareas_() { return hojaCon(HOJA_TAREAS, COLUMNAS_TAREAS); }
+function fechaMs_(v) { return v instanceof Date && !isNaN(v) ? v.getTime() : 0; }
+function filasTareas_() {
+  const hoja = hojaTareas_(), n = hoja.getLastRow();
+  return n < 2 ? [] : hoja.getRange(2, 1, n - 1, COLUMNAS_TAREAS.length).getValues();
+}
+function tareaDeFila_(f) {
+  return {
+    codigo: String(f[CT['Código'] - 1]), creada: fechaMs_(f[CT['Creada'] - 1]), correo: String(f[CT['Para (correo)'] - 1]),
+    nombre: String(f[CT['Para (nombre)'] - 1]), tarea: String(f[CT['Tarea'] - 1]), detalle: String(f[CT['Detalle'] - 1]),
+    vence: fechaMs_(f[CT['Vence'] - 1]), origen: String(f[CT['Origen'] - 1]), estado: String(f[CT['Estado'] - 1]),
+    vista: fechaMs_(f[CT['Vista'] - 1]), hecha: fechaMs_(f[CT['Hecha'] - 1]), respaldo: fechaMs_(f[CT['Correo de respaldo'] - 1]),
+    comentario: String(f[CT['Comentario'] - 1])
+  };
+}
+
+// Clave del Centro de Mando: se crea desde la planilla (menú «SabAPP») y se pega en el PC. Aquí queda solo en las propiedades.
+function mandoNuevaClave() {
+  try { exigirAdmin_(); } catch (err) { SpreadsheetApp.getUi().alert(err.message); return; }
+  const clave = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  PropertiesService.getScriptProperties().setProperty('MANDO_CLAVE', clave);
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(
+    '<p style="font:15px Arial">Copie esta clave y péguela en el Centro de Mando (pantalla Equipo). La clave anterior dejó de servir.</p>'
+    + '<input readonly onfocus="this.select()" style="width:100%;font:15px monospace;padding:8px" value="' + clave + '">').setWidth(520).setHeight(150), 'Clave del Centro de Mando');
+}
+function mandoClaveOk_(clave) {
+  const real = PropertiesService.getScriptProperties().getProperty('MANDO_CLAVE') || '';
+  const dada = String(clave || '');
+  if (real.length < 32 || dada.length !== real.length) return false;
+  let dif = 0;
+  for (let i = 0; i < real.length; i++) dif |= real.charCodeAt(i) ^ dada.charCodeAt(i);
+  return dif === 0;
+}
+
+// Todo lo que pide el Centro de Mando pasa por aquí
+function mandoApi_(d) {
+  const cache = CacheService.getScriptCache(), fallos = Number(cache.get('mando-fallos') || 0);
+  if (fallos >= 10) return { ok: false, error: 'Demasiados intentos con una clave que no coincide. Espere 15 minutos.' };
+  if (!mandoClaveOk_(d.clave)) { cache.put('mando-fallos', String(fallos + 1), 900); return { ok: false, error: 'La clave del Centro de Mando no coincide.' }; }
+  if (d.accion === 'estado') { respaldoTareas_(); return { ok: true, trabajadores: mandoTrabajadores_(), tareas: filasTareas_().slice(-300).map(tareaDeFila_) }; }
+  if (d.accion === 'crear') return { ok: true, creadas: crearTareas_(d) };
+  if (d.accion === 'anular') { cambiarTarea_(d.codigo, null, function (f) { f[CT['Estado'] - 1] = 'Anulada'; }); return { ok: true }; }
+  if (d.accion === 'quitarAviso') { quitarAviso_(normCorreo_(d.correo), String(d.endpoint || '')); return { ok: true }; }
+  return { ok: false, error: 'Acción no válida.' };
+}
+function mandoTrabajadores_() {
+  const u = propsJson_('SABAPP_USUARIOS');
+  return Object.keys(u).sort().map(function (c) { return { correo: c, nombre: u[c].nombre, avisos: avisosDe_(c) }; });
+}
+function crearTareas_(d) {
+  const tarea = textoLargo(d.tarea, 140), detalle = textoLargo(d.detalle, 1200), origen = textoLargo(d.origen, 60) || 'David';
+  if (!tarea) throw new Error('Falta el texto de la tarea.');
+  const u = propsJson_('SABAPP_USUARIOS');
+  const para = (Array.isArray(d.para) ? d.para : []).map(normCorreo_).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
+  if (!para.length || para.length > TAREAS_MAX_ENVIO) throw new Error('Elija entre 1 y ' + TAREAS_MAX_ENVIO + ' personas.');
+  para.forEach(function (c) { if (!u[c]) throw new Error('No hay un trabajador de SabAPP con el correo ' + c + '.'); });
+  const vence = d.vence ? new Date(Number(d.vence)) : '';
+  if (vence && isNaN(vence)) throw new Error('La fecha de vencimiento no es válida.');
+  const candado = LockService.getScriptLock(); candado.waitLock(20000);
+  try {
+    const hoja = hojaTareas_(), ahora = new Date(), dia = Utilities.formatDate(ahora, ZONA, 'yyMMdd');
+    const creadas = para.map(function (c) {
+      const codigo = 'T' + dia + '-' + Utilities.getUuid().slice(0, 5).toUpperCase();
+      hoja.appendRow([codigo, ahora, c, u[c].nombre, tarea, detalle, vence, origen, 'Pendiente', '', '', '', '']);
+      return { codigo: codigo, correo: c, nombre: u[c].nombre, avisos: avisosDe_(c) };
+    });
+    return creadas;
+  } finally { candado.releaseLock(); }
+}
+// Cambia una tarea por su código. Con «correo», solo si es de esa persona.
+function cambiarTarea_(codigo, correo, cambio) {
+  const candado = LockService.getScriptLock(); candado.waitLock(20000);
+  try {
+    const hoja = hojaTareas_(), filas = filasTareas_();
+    for (let i = 0; i < filas.length; i++) {
+      if (String(filas[i][CT['Código'] - 1]) !== String(codigo)) continue;
+      if (correo && normCorreo_(filas[i][CT['Para (correo)'] - 1]) !== correo) break;
+      cambio(filas[i]);
+      hoja.getRange(i + 2, 1, 1, COLUMNAS_TAREAS.length).setValues([filas[i]]);
+      return true;
+    }
+    throw new Error('No se encontró la tarea ' + codigo + '.');
+  } finally { candado.releaseLock(); }
+}
+
+// Lo que ve cada trabajador: sus pendientes y lo que hizo en los últimos 7 días. Al abrirlas quedan como vistas.
+function misTareas_(correo, marcarVistas) {
+  const desde = Date.now() - 7 * 86400000;
+  let filas = filasTareas_();
+  if (marcarVistas && filas.some(function (f) { return normCorreo_(f[CT['Para (correo)'] - 1]) === correo && f[CT['Estado'] - 1] === 'Pendiente' && !f[CT['Vista'] - 1]; })) {
+    const candado = LockService.getScriptLock(); candado.waitLock(20000);
+    try {
+      const hoja = hojaTareas_(), ahora = new Date();
+      filas = filasTareas_();
+      filas.forEach(function (f, i) {
+        if (normCorreo_(f[CT['Para (correo)'] - 1]) !== correo || f[CT['Estado'] - 1] !== 'Pendiente' || f[CT['Vista'] - 1]) return;
+        f[CT['Vista'] - 1] = ahora; hoja.getRange(i + 2, CT['Vista']).setValue(ahora);
+      });
+    } finally { candado.releaseLock(); }
+  }
+  return filas.map(tareaDeFila_).filter(function (t) {
+    return normCorreo_(t.correo) === correo && (t.estado === 'Pendiente' || (t.estado === 'Hecha' && t.hecha > desde));
+  }).map(function (t) { return { codigo: t.codigo, creada: t.creada, tarea: t.tarea, detalle: t.detalle, vence: t.vence, origen: t.origen, estado: t.estado, hecha: t.hecha, comentario: t.comentario }; });
+}
+function tareasPendientes_(correo) {
+  return filasTareas_().filter(function (f) { return normCorreo_(f[CT['Para (correo)'] - 1]) === correo && f[CT['Estado'] - 1] === 'Pendiente'; }).length;
+}
+function tareaHecha_(correo, codigo, comentario) {
+  cambiarTarea_(codigo, correo, function (f) {
+    if (f[CT['Estado'] - 1] !== 'Pendiente') throw new Error('Esa tarea ya no está pendiente.');
+    const ahora = new Date();
+    f[CT['Estado'] - 1] = 'Hecha'; f[CT['Hecha'] - 1] = ahora; if (!f[CT['Vista'] - 1]) f[CT['Vista'] - 1] = ahora;
+    f[CT['Comentario'] - 1] = textoLargo(comentario, 300);
+  });
+}
+
+// Celulares que reciben avisos: hasta AVISOS_POR_PERSONA por trabajador, en las propiedades del script (no en la planilla).
+function claveAvisos_(correo) { return 'AVISOS|' + correo; }
+function avisosDe_(correo) { const v = propsJson_(claveAvisos_(correo)); return Array.isArray(v.lista) ? v.lista : []; }
+function guardarAviso_(correo, s) {
+  const endpoint = String(s && s.endpoint || ''), k = s && s.keys || {};
+  if (!/^https:\/\/[a-z0-9.-]+\//i.test(endpoint) || endpoint.length > 600 || !k.p256dh || !k.auth || String(k.p256dh).length > 200 || String(k.auth).length > 100)
+    throw new Error('El aviso de este celular no es válido.');
+  const candado = LockService.getScriptLock(); candado.waitLock(20000);
+  try {
+    const lista = avisosDe_(correo).filter(function (x) { return x.endpoint !== endpoint; });
+    lista.push({ endpoint: endpoint, keys: { p256dh: String(k.p256dh), auth: String(k.auth) }, desde: Date.now() });
+    guardarJson_(claveAvisos_(correo), { lista: lista.slice(-AVISOS_POR_PERSONA) });
+  } finally { candado.releaseLock(); }
+}
+function quitarAviso_(correo, endpoint) {
+  const lista = avisosDe_(correo).filter(function (x) { return x.endpoint !== endpoint; });
+  if (lista.length) guardarJson_(claveAvisos_(correo), { lista: lista });
+  else PropertiesService.getScriptProperties().deleteProperty(claveAvisos_(correo));
+}
+
+// Correo de respaldo: tareas pendientes que nadie abrió en TAREA_CORREO_MIN minutos. Se revisa a lo más cada 5 minutos.
+function respaldoTareas_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('tareas-respaldo')) return;
+  cache.put('tareas-respaldo', '1', 300);
+  const limite = Date.now() - TAREA_CORREO_MIN * 60000;
+  const hay = function (f) { return f[CT['Estado'] - 1] === 'Pendiente' && !f[CT['Vista'] - 1] && !f[CT['Correo de respaldo'] - 1] && fechaMs_(f[CT['Creada'] - 1]) && fechaMs_(f[CT['Creada'] - 1]) < limite; };
+  if (!filasTareas_().some(hay)) return;
+  const candado = LockService.getScriptLock();
+  if (!candado.tryLock(5000)) return;
+  try {
+    const hoja = hojaTareas_();
+    filasTareas_().forEach(function (f, i) {
+      if (!hay(f)) return;
+      hoja.getRange(i + 2, CT['Correo de respaldo']).setValue(new Date()); // primero se anota: nunca dos correos por la misma tarea
+      try { enviarCorreoTarea_(tareaDeFila_(f)); } catch (err) { hoja.getRange(i + 2, CT['Comentario']).setValue('No se pudo enviar el correo: ' + String(err && err.message || err).slice(0, 120)); }
+    });
+  } finally { candado.releaseLock(); }
+}
+function enviarCorreoTarea_(t) {
+  const enlace = SABAPP_URL + '?tareas=1';
+  MailApp.sendEmail({
+    to: t.correo,
+    name: 'SabAPP · Emporio Sabroso',
+    subject: 'Tienes una tarea: ' + t.tarea,
+    body: 'Hola ' + t.nombre + ':\n\nTienes una tarea pendiente en SabAPP.\n\n' + t.tarea + (t.detalle ? '\n' + t.detalle : '') + '\n\nÁbrela aquí: ' + enlace,
+    htmlBody: '<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#1c1c1a">'
+      + '<p style="margin:0 0 10px">Hola ' + htmlEsc_(t.nombre) + ': tienes una tarea pendiente en SabAPP.</p>'
+      + '<p style="margin:0 0 6px"><b>' + htmlEsc_(t.tarea) + '</b></p>'
+      + (t.detalle ? '<p style="margin:0 0 12px;white-space:pre-line">' + htmlEsc_(t.detalle) + '</p>' : '')
+      + '<p style="margin:14px 0 0"><a href="' + enlace + '" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#1f5f3a;color:#fff;text-decoration:none;font-weight:bold">Abrir mis tareas</a></p></div>'
+  });
 }
