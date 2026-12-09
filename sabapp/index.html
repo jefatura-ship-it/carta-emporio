@@ -165,8 +165,9 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
 .menu-ops .b{min-height:76px;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:10px}
 .menu-ops .b b{min-width:26px;padding:0 8px;border-radius:999px;background:#b3261e;color:#fff;font-size:15px}
 .menu-ops .b b:empty{display:none}
-body.solo-tareas .herr,body.solo-tareas #cuerpo,body.solo-tareas #bSonido,body.solo-tareas #bTransf,body.solo-tareas #bMenu,body.solo-tareas #tarCerrar,body.solo-tareas #vivo{display:none}
-body.solo-tareas #tareas{top:var(--alto-barra,64px);background:var(--papel);z-index:5}
+/* Pantalla de Tareas: es una página propia, sin nada de los pedidos */
+body.en-tareas .herr,body.en-tareas #cuerpo,body.en-tareas #bSonido,body.en-tareas #bTransf,body.en-tareas #bTareas,body.en-tareas #tarCerrar,body.en-tareas #vivo,body.solo-tareas #bMenu{display:none}
+body.en-tareas #tareas{top:var(--alto-barra,64px);background:var(--papel);z-index:5}
 .adm-et.av{background:#fdecd9;color:#8a3d0c}
 .adm-form select{min-height:40px;padding:6px 10px;border:1.5px solid var(--linea);border-radius:10px;font:inherit;font-size:15px;background:#fff}
 .ing-caja{width:100%;max-width:380px;display:grid;gap:12px;padding:28px 24px 24px;border-radius:20px;background:#fff;box-shadow:0 18px 40px -20px rgba(0,0,0,.35);text-align:left}
@@ -336,7 +337,7 @@ body.solo-tareas #tareas{top:var(--alto-barra,64px);background:var(--papel);z-in
 </div>
 <div class="admin" id="tareas" hidden>
   <section class="adm-caja" role="dialog" aria-modal="true" aria-labelledby="tarTit">
-    <div class="adm-cab"><h2 id="tarTit">✅ Mis tareas</h2><button type="button" class="b" id="tarCerrar">Cerrar</button></div>
+    <div class="adm-cab"><h2 id="tarTit" tabindex="-1">✅ Mis tareas</h2><button type="button" class="b" id="tarCerrar">Cerrar</button></div>
     <p class="adm-msg" id="tarMsg" role="status" aria-live="polite"></p>
     <ul class="tar-lista" id="tarLista"></ul>
     <h3>Avisos en este equipo</h3>
@@ -474,7 +475,7 @@ function mostrarIngreso(msg) {
   clearTimeout(temporizador);
   $('admin').hidden = true; $('bAdmin').hidden = true; $('bClave').hidden = true; $('cambio').hidden = true;
   $('tareas').hidden = true; $('bTareas').hidden = true; $('menu').hidden = true; $('pedir').hidden = true; $('bMenu').hidden = true;
-  document.body.classList.remove('solo-tareas'); soloTareas = false;
+  document.body.classList.remove('solo-tareas', 'en-tareas'); soloTareas = false;
   $('ingreso').hidden = false; $('iMsg').textContent = msg || '';
   try { $('iCorreo').value = $('iCorreo').value || localStorage.getItem('sabapp-correo') || ''; } catch (e) {}
   ($('iCorreo').value ? $('iRut') : $('iCorreo')).focus();
@@ -636,15 +637,15 @@ function tarRecibir(j, texto) {
   else tarMsg(j && j.error || 'Sin respuesta', true);
 }
 function tarAbrir() {
-  $('tareas').hidden = false; tarMsg('Cargando…'); tarAvisos(-1);
+  document.body.classList.add('en-tareas'); $('tareas').hidden = false; tarMsg('Cargando…'); tarAvisos(-1);
   api({ accion: 'tareas', token: sesion }).then(function (j) { tarRecibir(j); }).catch(function () { tarMsg('Sin conexión. Intenta de nuevo.', true); });
-  $('tarCerrar').focus();
+  $('tarTit').focus();
 }
-function tarCerrar() { if (soloTareas) return; $('tareas').hidden = true; $('bTareas').focus(); }
+function tarCerrar() { if (soloTareas) return; $('tareas').hidden = true; document.body.classList.remove('en-tareas'); }
 // Menú de entrada: Pedidos o Tareas
-function menuAbrir() { if (soloTareas) return; $('tareas').hidden = true; $('menu').hidden = false; $('menuPedidos').focus(); }
+function menuAbrir() { if (soloTareas) return; $('menu').hidden = false; $('menuPedidos').focus(); }
 $('bMenu').addEventListener('click', menuAbrir);
-$('menuPedidos').addEventListener('click', function () { $('menu').hidden = true; $('bMenu').focus(); });
+$('menuPedidos').addEventListener('click', function () { $('menu').hidden = true; tarCerrar(); $('bMenu').focus(); });
 $('menuTareas').addEventListener('click', function () { $('menu').hidden = true; tarAbrir(); });
 $('bTareas').addEventListener('click', tarAbrir);
 $('tarCerrar').addEventListener('click', tarCerrar);
