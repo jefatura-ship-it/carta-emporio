@@ -8,7 +8,9 @@ const fs = require('fs');
 const path = require('path');
 const RAIZ = path.join(__dirname, '..', '..');
 const C = require('../editor/cambios.js'), P = require('../editor/planilla.js');
-const html = fs.readFileSync(path.join(RAIZ, 'carta', 'index.html'), 'utf8');
+// La vitrina de la carta suma las ofertas pack de 6 con «...PACKS6.map(…)» (30/11/2026): esa línea es código, no un dato,
+// y el lector del editor no la entiende. Aquí no se usa la vitrina, así que se lee la carta sin esa línea.
+const html = fs.readFileSync(path.join(RAIZ, 'carta', 'index.html'), 'utf8').replace(/^\s*\.\.\.PACKS6\.map\(.*$/m, '');
 const datos = C.leerCatalogo(html), k = P.calculos(datos);
 const objeto = (nombre) => { const m = html.match(new RegExp('const ' + nombre + '=(\\{[^\\n]*?\\});')); if (!m) throw new Error('No se encontró ' + nombre); return JSON.parse(m[1]); };
 const COD_MY = objeto('COD_MYPYME'), COD_ET = objeto('COD_ETIQ'), ALI_COD = objeto('ALI_COD');
