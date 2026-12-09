@@ -71,7 +71,8 @@ function doPost(e) {
     return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
   }
   // Centro de Mando (el PC de David): tareas del equipo, siempre con su clave
-  if (cuerpoSab.length < 20000 && /"tipo"\s*:\s*"mando"/.test(cuerpoSab)) {
+  // (una capacitación trae fotos: se acepta un cuerpo grande solo si «tipo: mando» viene al inicio)
+  if ((cuerpoSab.length < 20000 && /"tipo"\s*:\s*"mando"/.test(cuerpoSab)) || (cuerpoSab.length < 900000 && /^\{\s*"tipo"\s*:\s*"mando"/.test(cuerpoSab))) {
     let r;
     try { r = mandoApi_(JSON.parse(cuerpoSab)); } catch (err) { r = { ok: false, error: String(err && err.message || err) }; }
     return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
@@ -729,6 +730,8 @@ function sabappApi_(d) {
   if (d.accion === 'tareas') return { ok: true, tareas: misTareas_(yo.correo, true), avisos: avisosDe_(yo.correo).length };
   if (d.accion === 'tareaHecha') { tareaHecha_(yo.correo, a[0], a[1]); return { ok: true, tareas: misTareas_(yo.correo, false) }; }
   if (d.accion === 'avisos') { guardarAviso_(yo.correo, a[0]); return { ok: true, avisos: avisosDe_(yo.correo).length }; }
+  if (d.accion === 'leccion') return { ok: true, leccion: leccionPara_(yo.correo, a[0]) };
+  if (d.accion === 'leccionResponder') { const r = leccionResponder_(yo.correo, a[0], a[1]); r.ok = true; r.tareas = misTareas_(yo.correo, false); return r; }
   if (d.accion === 'cambiar') return conRol(panelCambiar_(yo.nombre, a[0], a[1], a[2], a[3], a[4]));
   if (d.accion === 'asignar') return conRol(panelAsignar_(yo.nombre, a[0], a[1], a[2]));
   if (d.accion === 'avisado') return conRol(panelAvisado_(yo.nombre, a[0], a[1]));
@@ -1685,7 +1688,7 @@ function mandoApi_(d) {
   const cache = CacheService.getScriptCache(), fallos = Number(cache.get('mando-fallos') || 0);
   if (fallos >= 10) return { ok: false, error: 'Demasiados intentos con una clave que no coincide. Espere 15 minutos.' };
   if (!mandoClaveOk_(d.clave)) { cache.put('mando-fallos', String(fallos + 1), 900); return { ok: false, error: 'La clave del Centro de Mando no coincide.' }; }
-  if (d.accion === 'estado') { respaldoTareas_(); return { ok: true, trabajadores: mandoTrabajadores_(), tareas: filasTareas_().slice(-300).map(tareaDeFila_) }; }
+  if (d.accion === 'estado') { respaldoTareas_(); return { ok: true, trabajadores: mandoTrabajadores_(), tareas: filasTareas_().slice(-300).map(tareaDeFila_), capacitaciones: filasCapac_().slice(-400).map(capacDeFila_) }; }
   if (d.accion === 'crear') return { ok: true, creadas: crearTareas_(d) };
   if (d.accion === 'anular') { cambiarTarea_(d.codigo, null, function (f) { f[CT['Estado'] - 1] = 'Anulada'; }); return { ok: true }; }
   if (d.accion === 'quitarAviso') { quitarAviso_(normCorreo_(d.correo), String(d.endpoint || '')); return { ok: true }; }
@@ -1696,7 +1699,9 @@ function mandoTrabajadores_() {
   return Object.keys(u).sort().map(function (c) { return { correo: c, nombre: u[c].nombre, avisos: avisosDe_(c) }; });
 }
 function crearTareas_(d) {
-  const tarea = textoLargo(d.tarea, 140), detalle = textoLargo(d.detalle, 1200), origen = textoLargo(d.origen, 60) || 'David';
+  const leccion = d.leccion ? leccionLimpia_(d.leccion) : null; // una capacitación viaja como tarea con su lección
+  const tarea = leccion ? textoLargo('Capacitación: ' + leccion.titulo, 140) : textoLargo(d.tarea, 140);
+  const detalle = textoLargo(d.detalle, 1200), origen = textoLargo(d.origen, 60) || 'David';
   if (!tarea) throw new Error('Falta el texto de la tarea.');
   const u = propsJson_('SABAPP_USUARIOS');
   const para = (Array.isArray(d.para) ? d.para : []).map(normCorreo_).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
@@ -1707,9 +1712,11 @@ function crearTareas_(d) {
   const candado = LockService.getScriptLock(); candado.waitLock(20000);
   try {
     const hoja = hojaTareas_(), ahora = new Date(), dia = Utilities.formatDate(ahora, ZONA, 'yyMMdd');
+    if (leccion) guardarLeccion_(leccion);
     const creadas = para.map(function (c) {
       const codigo = 'T' + dia + '-' + Utilities.getUuid().slice(0, 5).toUpperCase();
       hoja.appendRow([codigo, ahora, c, u[c].nombre, tarea, detalle, vence, origen, 'Pendiente', '', '', '', '']);
+      if (leccion) hojaCapac_().appendRow([codigo, leccion.codigo, textoLargo(leccion.titulo, 120), c, u[c].nombre, ahora, '', '', leccion.preguntas.length, '']);
       return { codigo: codigo, correo: c, nombre: u[c].nombre, avisos: avisosDe_(c) };
     });
     return creadas;
@@ -1746,14 +1753,21 @@ function misTareas_(correo, marcarVistas) {
       });
     } finally { candado.releaseLock(); }
   }
+  const capac = {}; // tareas que son una capacitación
+  filasCapac_().forEach(function (f) { if (normCorreo_(f[3]) === correo) capac[String(f[0])] = capacDeFila_(f); });
   return filas.map(tareaDeFila_).filter(function (t) {
     return normCorreo_(t.correo) === correo && (t.estado === 'Pendiente' || (t.estado === 'Hecha' && t.hecha > desde));
-  }).map(function (t) { return { codigo: t.codigo, creada: t.creada, tarea: t.tarea, detalle: t.detalle, vence: t.vence, origen: t.origen, estado: t.estado, hecha: t.hecha, comentario: t.comentario }; });
+  }).map(function (t) {
+    const c = capac[t.codigo];
+    return { codigo: t.codigo, creada: t.creada, tarea: t.tarea, detalle: t.detalle, vence: t.vence, origen: t.origen, estado: t.estado, hecha: t.hecha, comentario: t.comentario,
+      leccion: c ? { titulo: c.titulo, buenas: c.buenas, total: c.total, completada: c.completada } : null };
+  });
 }
 function tareasPendientes_(correo) {
   return filasTareas_().filter(function (f) { return normCorreo_(f[CT['Para (correo)'] - 1]) === correo && f[CT['Estado'] - 1] === 'Pendiente'; }).length;
 }
 function tareaHecha_(correo, codigo, comentario) {
+  if (filasCapac_().some(function (f) { return String(f[0]) === String(codigo); })) throw new Error('Es una capacitación: ábrala y responda las preguntas.');
   cambiarTarea_(codigo, correo, function (f) {
     if (f[CT['Estado'] - 1] !== 'Pendiente') throw new Error('Esa tarea ya no está pendiente.');
     const ahora = new Date();
@@ -1814,4 +1828,99 @@ function enviarCorreoTarea_(t) {
       + (t.detalle ? '<p style="margin:0 0 12px;white-space:pre-line">' + htmlEsc_(t.detalle) + '</p>' : '')
       + '<p style="margin:14px 0 0"><a href="' + enlace + '" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#1f5f3a;color:#fff;text-decoration:none;font-weight:bold">Abrir mis tareas</a></p></div>'
   });
+}
+
+/* ---------- Capacitaciones (lecciones cortas con preguntas) ----------
+   El Centro de Mando envía la lección junto con la tarea. Queda en «Lecciones» (y sus fotos, en trozos, en «Lecciones fotos»).
+   «Capacitaciones» es el registro: una fila por persona y envío, que se completa cuando responde. Las respuestas correctas
+   nunca viajan al celular antes de responder: la corrección se hace aquí. */
+const HOJA_LECCIONES = 'Lecciones', COLUMNAS_LECCIONES = ['Código', 'Guardada', 'Título', 'Texto', 'Preguntas', 'Fotos'];
+const HOJA_FOTOS = 'Lecciones fotos', COLUMNAS_FOTOS = ['Lección', 'Foto', 'Parte', 'Datos'];
+const HOJA_CAPAC = 'Capacitaciones', COLUMNAS_CAPAC = ['Tarea', 'Lección', 'Título', 'Para (correo)', 'Para (nombre)', 'Enviada', 'Completada', 'Buenas', 'Total', 'Respuestas'];
+const FOTO_TROZO = 40000, FOTO_MAX = 220000, LECCION_FOTOS = 3, LECCION_PREGUNTAS = 5;
+
+function hojaCapac_() { return hojaCon(HOJA_CAPAC, COLUMNAS_CAPAC); }
+function filasDe_(hoja, columnas) { const n = hoja.getLastRow(); return n < 2 ? [] : hoja.getRange(2, 1, n - 1, columnas).getValues(); }
+function filasCapac_() { return filasDe_(hojaCapac_(), COLUMNAS_CAPAC.length); }
+function capacDeFila_(f) {
+  return { tarea: String(f[0]), leccion: String(f[1]), titulo: String(f[2]), correo: String(f[3]), nombre: String(f[4]), enviada: fechaMs_(f[5]),
+    completada: fechaMs_(f[6]), buenas: f[7] === '' ? null : Number(f[7]), total: Number(f[8]) || 0, respuestas: String(f[9]) };
+}
+// Como textoLargo, pero conserva los saltos de línea (el texto de una lección tiene párrafos y listas).
+function textoConLineas_(v, max) {
+  const s = String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+// Revisa lo que manda el PC. Devuelve la lección lista para guardar o lanza un error en castellano.
+function leccionLimpia_(l) {
+  const codigo = String(l && l.codigo || '');
+  if (!/^L[0-9A-Za-z-]{3,40}$/.test(codigo)) throw new Error('El código de la lección no es válido.');
+  const titulo = textoLargo(l.titulo, 120), cuerpo = textoConLineas_(l.texto, 4000);
+  if (!titulo || !cuerpo) throw new Error('A la lección le falta el título o el texto.');
+  const preguntas = (Array.isArray(l.preguntas) ? l.preguntas : []).map(function (q) {
+    const opciones = (Array.isArray(q && q.opciones) ? q.opciones : []).map(function (o) { return textoLargo(o, 200); }).filter(function (o) { return o; });
+    const correcta = Number(q && q.correcta);
+    if (!textoLargo(q && q.pregunta, 300) || opciones.length < 2 || opciones.length > 4 || !(correcta >= 0 && correcta < opciones.length) || correcta !== Math.floor(correcta))
+      throw new Error('Cada pregunta necesita su texto, de 2 a 4 alternativas y cuál es la correcta.');
+    return { pregunta: textoLargo(q.pregunta, 300), opciones: opciones, correcta: correcta };
+  });
+  if (!preguntas.length || preguntas.length > LECCION_PREGUNTAS) throw new Error('La lección lleva de 1 a ' + LECCION_PREGUNTAS + ' preguntas.');
+  const fotos = (Array.isArray(l.fotos) ? l.fotos : []).map(String);
+  if (fotos.length > LECCION_FOTOS) throw new Error('Máximo ' + LECCION_FOTOS + ' fotos por lección.');
+  fotos.forEach(function (f) {
+    if (f.length > FOTO_MAX || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(f)) throw new Error('Una foto de la lección no es válida o pesa demasiado.');
+  });
+  return { codigo: codigo, titulo: titulo, texto: cuerpo, preguntas: preguntas, fotos: fotos };
+}
+// Guarda la lección una sola vez por código (si se edita en el PC, llega con otro código).
+function guardarLeccion_(l) {
+  const hoja = hojaCon(HOJA_LECCIONES, COLUMNAS_LECCIONES);
+  if (filasDe_(hoja, 1).some(function (f) { return String(f[0]) === l.codigo; })) return;
+  const hojaFotos = hojaCon(HOJA_FOTOS, COLUMNAS_FOTOS);
+  l.fotos.forEach(function (foto, n) {
+    for (let i = 0, parte = 0; i < foto.length; i += FOTO_TROZO, parte++) hojaFotos.appendRow([l.codigo, n, parte, '~' + foto.slice(i, i + FOTO_TROZO)]);
+  });
+  hoja.appendRow([l.codigo, new Date(), l.titulo, l.texto, JSON.stringify(l.preguntas), l.fotos.length]);
+}
+function leccionGuardada_(codigo, conFotos) {
+  const f = filasDe_(hojaCon(HOJA_LECCIONES, COLUMNAS_LECCIONES), COLUMNAS_LECCIONES.length).filter(function (x) { return String(x[0]) === codigo; })[0];
+  if (!f) throw new Error('No se encontró la lección.');
+  const l = { codigo: codigo, titulo: String(f[2]), texto: String(f[3]), preguntas: JSON.parse(String(f[4]) || '[]'), fotos: [] };
+  if (conFotos && Number(f[5]) > 0) {
+    const partes = {};
+    filasDe_(hojaCon(HOJA_FOTOS, COLUMNAS_FOTOS), COLUMNAS_FOTOS.length).forEach(function (x) {
+      if (String(x[0]) !== codigo) return;
+      (partes[x[1]] = partes[x[1]] || [])[Number(x[2])] = String(x[3]).slice(1);
+    });
+    l.fotos = Object.keys(partes).sort().map(function (n) { return partes[n].join(''); });
+  }
+  return l;
+}
+function capacDe_(correo, codigoTarea) {
+  const filas = filasCapac_();
+  for (let i = 0; i < filas.length; i++) if (String(filas[i][0]) === String(codigoTarea) && normCorreo_(filas[i][3]) === correo) return { fila: i + 2, c: capacDeFila_(filas[i]) };
+  throw new Error('No se encontró esa capacitación.');
+}
+// Lo que ve el trabajador. Las respuestas correctas van solo si ya respondió.
+function leccionPara_(correo, codigoTarea) {
+  const c = capacDe_(correo, codigoTarea).c, l = leccionGuardada_(c.leccion, true);
+  const r = { tarea: c.tarea, titulo: l.titulo, texto: l.texto, fotos: l.fotos, completada: c.completada, buenas: c.buenas, total: l.preguntas.length,
+    preguntas: l.preguntas.map(function (q) { return { pregunta: q.pregunta, opciones: q.opciones }; }) };
+  if (c.completada) { r.correctas = l.preguntas.map(function (q) { return q.correcta; }); r.respuestas = JSON.parse(c.respuestas || '[]'); }
+  return r;
+}
+function leccionResponder_(correo, codigoTarea, respuestas) {
+  const hallada = capacDe_(correo, codigoTarea), l = leccionGuardada_(hallada.c.leccion, false);
+  if (hallada.c.completada) throw new Error('Esa capacitación ya fue respondida.');
+  const dadas = (Array.isArray(respuestas) ? respuestas : []).map(Number);
+  if (dadas.length !== l.preguntas.length || dadas.some(function (r, i) { return !(r >= 0 && r < l.preguntas[i].opciones.length) || r !== Math.floor(r); }))
+    throw new Error('Responda todas las preguntas.');
+  const buenas = dadas.filter(function (r, i) { return r === l.preguntas[i].correcta; }).length, ahora = new Date();
+  cambiarTarea_(codigoTarea, correo, function (f) {
+    if (f[CT['Estado'] - 1] !== 'Pendiente') throw new Error('Esa capacitación ya no está pendiente.');
+    f[CT['Estado'] - 1] = 'Hecha'; f[CT['Hecha'] - 1] = ahora; if (!f[CT['Vista'] - 1]) f[CT['Vista'] - 1] = ahora;
+    f[CT['Comentario'] - 1] = 'Capacitación: ' + buenas + ' de ' + l.preguntas.length + ' correctas';
+  });
+  hojaCapac_().getRange(hallada.fila, 7, 1, 4).setValues([[ahora, buenas, l.preguntas.length, JSON.stringify(dadas)]]);
+  return { buenas: buenas, total: l.preguntas.length, correctas: l.preguntas.map(function (q) { return q.correcta; }), respuestas: dadas };
 }

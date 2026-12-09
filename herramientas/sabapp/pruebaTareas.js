@@ -84,4 +84,34 @@ for (let i = 0; i < 11; i++) post({ tipo: 'mando', accion: 'estado', clave: 'y'.
 ok(!post({ tipo: 'mando', accion: 'estado', clave }).ok, 'bloqueo tras 10 claves erradas');
 // Lo de antes sigue igual
 ok(post({ tipo: 'sabapp', accion: 'datos', token: beto }).ok, 'los pedidos siguen respondiendo');
+// ---------- Capacitaciones ----------
+delete cache['mando-fallos'];
+const foto = 'data:image/jpeg;base64,' + 'A1b2'.repeat(25000); // 100 mil letras: se guarda en trozos
+const leccion = { codigo: 'L7-abc12345', titulo: 'Rotación de lácteos', texto: 'Lo que vence primero va adelante.\r\n\n\n\n  1. Revisa   las fechas.', fotos: [foto],
+  preguntas: [{ pregunta: '¿Qué va adelante?', opciones: ['Lo nuevo', 'Lo que vence primero'], correcta: 1 }, { pregunta: '¿Cada cuánto se revisa?', opciones: ['Cada día', 'Cada mes', 'Nunca'], correcta: 0 }] };
+ok(!post({ tipo: 'mando', accion: 'crear', clave, para: ['ana@prueba.cl'], leccion: { ...leccion, preguntas: [] } }).ok, 'lección sin preguntas se rechaza');
+ok(!post({ tipo: 'mando', accion: 'crear', clave, para: ['ana@prueba.cl'], leccion: { ...leccion, fotos: ['data:text/html;base64,AAAA'] } }).ok, 'foto que no es imagen se rechaza');
+ok(!post({ tipo: 'mando', accion: 'crear', clave, para: ['ana@prueba.cl'], leccion: { ...leccion, preguntas: [{ pregunta: 'x', opciones: ['a', 'b'], correcta: 5 }] } }).ok, 'correcta fuera de rango se rechaza');
+const cl = post({ tipo: 'mando', accion: 'crear', clave, para: ['ana@prueba.cl', 'beto@prueba.cl'], leccion });
+ok(cl.ok && cl.creadas.length === 2, 'capacitación enviada a dos: ' + cl.error);
+post({ tipo: 'mando', accion: 'crear', clave, para: ['ana@prueba.cl'], leccion });
+ok(hojas.Lecciones.f.length === 2 && hojas['Lecciones fotos'].f.length === 4, 'la lección y sus fotos se guardan una sola vez, en trozos');
+const tL = post({ tipo: 'sabapp', accion: 'tareas', token: ana }).tareas.filter((t) => t.leccion);
+ok(tL.length === 2 && tL[0].tarea === 'Capacitación: Rotación de lácteos' && tL[0].leccion.completada === 0, 'Ana ve la capacitación como tarea');
+ok(!post({ tipo: 'sabapp', accion: 'tareaHecha', token: ana, args: [tL[0].codigo, ''] }).ok, 'una capacitación no se marca hecha sin responder');
+const lA = post({ tipo: 'sabapp', accion: 'leccion', token: ana, args: [tL[0].codigo] });
+ok(lA.ok && lA.leccion.fotos[0] === foto && lA.leccion.preguntas.length === 2, 'la lección llega con su foto completa');
+ok(lA.leccion.texto === 'Lo que vence primero va adelante.\n\n1. Revisa las fechas.', 'el texto conserva sus párrafos: ' + JSON.stringify(lA.leccion.texto));
+ok(!JSON.stringify(lA).includes('correcta'), 'las respuestas correctas no viajan antes de responder');
+ok(!post({ tipo: 'sabapp', accion: 'leccion', token: beto, args: [tL[0].codigo] }).ok, 'Beto no abre la capacitación de Ana');
+ok(!post({ tipo: 'sabapp', accion: 'leccionResponder', token: ana, args: [tL[0].codigo, [1]] }).ok, 'faltan respuestas');
+ok(!post({ tipo: 'sabapp', accion: 'leccionResponder', token: ana, args: [tL[0].codigo, [1, 9]] }).ok, 'alternativa que no existe');
+const rA = post({ tipo: 'sabapp', accion: 'leccionResponder', token: ana, args: [tL[0].codigo, [1, 2]] });
+ok(rA.ok && rA.buenas === 1 && rA.total === 2 && rA.correctas.join() === '1,0', 'corrige y muestra las correctas: ' + rA.error);
+ok(rA.tareas.find((t) => t.codigo === tL[0].codigo).estado === 'Hecha', 'queda como hecha');
+ok(!post({ tipo: 'sabapp', accion: 'leccionResponder', token: ana, args: [tL[0].codigo, [1, 0]] }).ok, 'no se responde dos veces');
+const lA2 = post({ tipo: 'sabapp', accion: 'leccion', token: ana, args: [tL[0].codigo] }).leccion;
+ok(lA2.correctas.join() === '1,0' && lA2.respuestas.join() === '1,2' && lA2.buenas === 1, 'al reabrirla ve su resultado');
+const reg = post({ tipo: 'mando', accion: 'estado', clave }).capacitaciones;
+ok(reg.length === 3 && reg.filter((x) => x.completada).length === 1 && reg.find((x) => x.completada).buenas === 1 && reg.find((x) => x.correo === 'beto@prueba.cl').buenas === null, 'registro para el Centro de Mando');
 console.log(process.exitCode ? 'CON FALLAS' : 'TODO BIEN: ' + n + ' comprobaciones');

@@ -206,6 +206,16 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
 .tar-acc input{flex:1 1 180px;min-height:40px;padding:6px 10px;border:1.5px solid var(--linea);border-radius:10px;font:inherit;font-size:15px}
 .tar-vacio{padding:18px;border:1.5px dashed var(--linea);border-radius:12px;color:var(--suave);text-align:center}
 .tar-avisos{margin:0 0 8px;color:var(--suave)}
+.lec-texto{white-space:pre-line;overflow-wrap:anywhere;font-size:17px;line-height:1.55}
+.lec-fotos img{display:block;max-width:100%;height:auto;margin:10px 0;border-radius:12px}
+.lec-preg{margin:16px 0 0;padding:12px 14px;border:1.5px solid var(--linea);border-radius:12px;background:#fff}
+.lec-preg legend{padding:0 6px;font-weight:700;overflow-wrap:anywhere}
+.lec-preg label{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:8px 6px;border-radius:8px;overflow-wrap:anywhere;cursor:pointer}
+.lec-preg input{flex:none;width:22px;height:22px;margin:1px 0 0}
+.lec-preg label.buena{background:#e3f3e6;font-weight:700}
+.lec-preg label.mala{background:#fbe4e1}
+.lec-res{margin:16px 0 0;padding:12px 14px;border-radius:12px;background:var(--papel);font-size:18px;font-weight:700}
+#lecEnviar[hidden]{display:none}
 @media (max-width:560px){.adm-form{grid-template-columns:1fr}}
 /* Stock bajo (18/11/2026) */
 .stock{margin:0 0 14px;padding:12px 14px;border:2px solid var(--rojo);border-radius:14px;background:#fff7f6}
@@ -321,6 +331,17 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
     <h3>Avisos en este equipo</h3>
     <p class="tar-avisos" id="tarAvisosTxt"></p>
     <p><button type="button" class="b prim" id="tarAvisos" hidden>🔔 Activar avisos</button></p>
+  </section>
+</div>
+<div class="admin" id="leccion" hidden>
+  <section class="adm-caja" role="dialog" aria-modal="true" aria-labelledby="lecTit">
+    <div class="adm-cab"><h2 id="lecTit">Capacitación</h2><button type="button" class="b" id="lecCerrar">Cerrar</button></div>
+    <div class="lec-texto" id="lecTexto"></div>
+    <div class="lec-fotos" id="lecFotos"></div>
+    <form id="lecForm" novalidate></form>
+    <p class="lec-res" id="lecRes" role="status" aria-live="polite" hidden></p>
+    <p class="adm-msg" id="lecMsg" role="status" aria-live="polite"></p>
+    <p><button type="button" class="b prim" id="lecEnviar" hidden>Enviar respuestas</button></p>
   </section>
 </div>
 <div class="ingreso" id="cambio" hidden>
@@ -564,12 +585,13 @@ function tarPintar() {
     return '<li><b>' + esc(t.tarea) + '</b>' + (t.detalle ? '<p>' + esc(t.detalle) + '</p>' : '')
       + (t.vence ? '<small class="' + (tarde ? 'tarde' : '') + '">' + (tarde ? 'Venció: ' : 'Para: ') + esc(tarFecha(t.vence)) + '</small>' : '')
       + '<small>De ' + esc(t.origen) + ' · ' + esc(tarFecha(t.creada)) + '</small>'
-      + '<div class="tar-acc"><input maxlength="300" placeholder="Comentario (opcional)" aria-label="Comentario para ' + esc(t.tarea) + '">'
-      + '<button type="button" class="b prim" data-hecha="' + esc(t.codigo) + '">✔ Hecha</button></div></li>';
+      + (t.leccion ? '<div class="tar-acc"><button type="button" class="b prim" data-leccion="' + esc(t.codigo) + '">📖 Abrir capacitación</button></div></li>' : '<div class="tar-acc"><input maxlength="300" placeholder="Comentario (opcional)" aria-label="Comentario para ' + esc(t.tarea) + '">'
+      + '<button type="button" class="b prim" data-hecha="' + esc(t.codigo) + '">✔ Hecha</button></div></li>');
   }).join('');
   if (!pend.length) h = '<li class="tar-vacio">No tienes tareas pendientes.</li>';
   h += hechas.map(function (t) {
-    return '<li class="hecha"><b>✔ ' + esc(t.tarea) + '</b>' + (t.comentario ? '<p>' + esc(t.comentario) + '</p>' : '') + '<small>Hecha: ' + esc(tarFecha(t.hecha)) + '</small></li>';
+    return '<li class="hecha"><b>✔ ' + esc(t.tarea) + '</b>' + (t.comentario ? '<p>' + esc(t.comentario) + '</p>' : '') + '<small>Hecha: ' + esc(tarFecha(t.hecha)) + '</small>'
+      + (t.leccion ? '<div class="tar-acc"><button type="button" class="b" data-leccion="' + esc(t.codigo) + '">Ver de nuevo</button></div>' : '') + '</li>';
   }).join('');
   $('tarLista').innerHTML = h;
   tarContador(pend.length);
@@ -588,8 +610,13 @@ function tarCerrar() { $('tareas').hidden = true; $('bTareas').focus(); }
 $('bTareas').addEventListener('click', tarAbrir);
 $('tarCerrar').addEventListener('click', tarCerrar);
 $('tareas').addEventListener('click', function (e) { if (e.target === $('tareas')) tarCerrar(); });
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('tareas').hidden) tarCerrar(); });
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape') return;
+  if (!$('leccion').hidden) lecCerrar(); else if (!$('tareas').hidden) tarCerrar();
+});
 $('tarLista').addEventListener('click', function (e) {
+  var bl = e.target.closest ? e.target.closest('[data-leccion]') : null;
+  if (bl) { lecAbrir(bl.getAttribute('data-leccion')); return; }
   var b = e.target.closest ? e.target.closest('[data-hecha]') : null;
   if (!b || b.disabled) return;
   b.disabled = true; tarMsg('Guardando…');
@@ -597,6 +624,47 @@ $('tarLista').addEventListener('click', function (e) {
   api({ accion: 'tareaHecha', token: sesion, args: [b.getAttribute('data-hecha'), nota] })
     .then(function (j) { tarRecibir(j, 'Tarea marcada como hecha.'); if (!(j && j.ok)) b.disabled = false; })
     .catch(function () { b.disabled = false; tarMsg('Sin conexión. Intenta de nuevo.', true); });
+});
+// Capacitaciones: una lección corta con preguntas de alternativas. La corrección la hace el servidor.
+var lecActual = null;
+function lecMsg(t, mal) { $('lecMsg').textContent = t || ''; $('lecMsg').className = 'adm-msg' + (mal ? ' mal' : ''); }
+function lecPintar(l) {
+  lecActual = l;
+  var lista = !!l.correctas;
+  $('lecTit').textContent = l.titulo; $('lecTexto').textContent = l.texto;
+  $('lecFotos').innerHTML = (l.fotos || []).filter(function (f) { return /^data:image\/(jpeg|png|webp);base64,/.test(f); })
+    .map(function (f, i) { return '<img alt="Foto ' + (i + 1) + ' de la capacitación" src="' + esc(f) + '">'; }).join('');
+  $('lecForm').innerHTML = l.preguntas.map(function (q, i) {
+    return '<fieldset class="lec-preg"><legend>' + (i + 1) + '. ' + esc(q.pregunta) + '</legend>' + q.opciones.map(function (o, j) {
+      var clase = !lista ? '' : j === l.correctas[i] ? 'buena' : j === l.respuestas[i] ? 'mala' : '';
+      return '<label class="' + clase + '"><input type="radio" name="lec' + i + '" value="' + j + '"' + (lista ? ' disabled' : '') + (lista && j === l.respuestas[i] ? ' checked' : '') + '> '
+        + esc(o) + (clase === 'buena' ? ' ✔' : clase === 'mala' ? ' ✘' : '') + '</label>';
+    }).join('') + '</fieldset>';
+  }).join('');
+  $('lecEnviar').hidden = lista; $('lecRes').hidden = !lista;
+  if (lista) $('lecRes').textContent = 'Resultado: ' + l.buenas + ' de ' + l.total + ' correctas. Las respuestas correctas están marcadas en verde.';
+}
+function lecAbrir(codigo) {
+  $('leccion').hidden = false; $('lecTit').textContent = 'Capacitación'; $('lecTexto').textContent = ''; $('lecFotos').innerHTML = ''; $('lecForm').innerHTML = '';
+  $('lecEnviar').hidden = true; $('lecRes').hidden = true; lecMsg('Cargando…'); $('lecCerrar').focus();
+  api({ accion: 'leccion', token: sesion, args: [codigo] }).then(function (j) {
+    if (j && j.ok) { lecMsg(''); lecPintar(j.leccion); } else lecMsg(j && j.error || 'Sin respuesta', true);
+  }).catch(function () { lecMsg('Sin conexión. Intenta de nuevo.', true); });
+}
+function lecCerrar() { $('leccion').hidden = true; lecActual = null; $('tarCerrar').focus(); }
+$('lecCerrar').addEventListener('click', lecCerrar);
+$('leccion').addEventListener('click', function (e) { if (e.target === $('leccion')) lecCerrar(); });
+$('lecEnviar').addEventListener('click', function () {
+  if (!lecActual) return;
+  var dadas = lecActual.preguntas.map(function (q, i) { var m = $('lecForm').querySelector('input[name="lec' + i + '"]:checked'); return m ? Number(m.value) : -1; });
+  if (dadas.indexOf(-1) >= 0) { lecMsg('Te falta responder la pregunta ' + (dadas.indexOf(-1) + 1) + '.', true); return; }
+  $('lecEnviar').disabled = true; lecMsg('Enviando…');
+  api({ accion: 'leccionResponder', token: sesion, args: [lecActual.tarea, dadas] }).then(function (j) {
+    $('lecEnviar').disabled = false;
+    if (!(j && j.ok)) { lecMsg(j && j.error || 'Sin respuesta', true); return; }
+    lecMsg(''); lecActual.correctas = j.correctas; lecActual.respuestas = j.respuestas; lecActual.buenas = j.buenas; lecActual.total = j.total;
+    lecPintar(lecActual); tareas = j.tareas || tareas; tarPintar(); $('lecRes').scrollIntoView({ block: 'center' });
+  }).catch(function () { $('lecEnviar').disabled = false; lecMsg('Sin conexión. Intenta de nuevo.', true); });
 });
 // Avisos al celular aunque SabAPP esté cerrada (notificaciones push). En el iPhone solo funcionan con SabAPP agregada a inicio.
 function tarAvisosPosibles() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
