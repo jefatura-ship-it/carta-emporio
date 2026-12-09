@@ -149,6 +149,15 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
 .salir[hidden]{display:none}
 .ingreso{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--papel)}
 .ingreso[hidden]{display:none}
+#pedir{z-index:40}
+.menu-ops{display:grid;gap:12px}
+.menu-ops .b{min-height:76px;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:10px}
+.menu-ops .b b{min-width:26px;padding:0 8px;border-radius:999px;background:#b3261e;color:#fff;font-size:15px}
+.menu-ops .b b:empty{display:none}
+body.solo-tareas .herr,body.solo-tareas #cuerpo,body.solo-tareas #bSonido,body.solo-tareas #bTransf,body.solo-tareas #bMenu,body.solo-tareas #tarCerrar,body.solo-tareas #vivo{display:none}
+body.solo-tareas #tareas{top:var(--alto-barra,64px);background:var(--papel);z-index:5}
+.adm-et.av{background:#fdecd9;color:#8a3d0c}
+.adm-form select{min-height:40px;padding:6px 10px;border:1.5px solid var(--linea);border-radius:10px;font:inherit;font-size:15px;background:#fff}
 .ing-caja{width:100%;max-width:380px;display:grid;gap:12px;padding:28px 24px 24px;border-radius:20px;background:#fff;box-shadow:0 18px 40px -20px rgba(0,0,0,.35);text-align:left}
 .ing-caja img{justify-self:center}
 .ing-caja h1{margin:0;text-align:center;font-size:28px;color:var(--campo)}
@@ -279,6 +288,7 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
   <button type="button" class="sonido" id="bSonido" aria-pressed="false">🔔 Activar sonido</button>
   <button type="button" class="sonido" id="bTransf" data-transf="" title="Copia los datos de la cuenta para pegarlos en el chat del cliente">🏦 Copiar datos de transferencia</button>
   <span class="usuario" id="usuario"></span>
+  <button type="button" class="salir" id="bMenu" hidden>☰ Menú</button>
   <button type="button" class="salir" id="bTareas" hidden>✅ Mis tareas<b id="nTareas"></b></button>
   <button type="button" class="salir" id="bAdmin" hidden>⚙ Administrar</button>
   <button type="button" class="salir" id="bClave" hidden>🔑 Mi clave</button>
@@ -301,6 +311,7 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
       <label>Nombre<input id="aNom" maxlength="40" placeholder="Ej.: Sofía"></label>
       <label>Correo (su usuario)<input id="aCor" type="email" maxlength="80" placeholder="nombre@correo.cl"></label>
       <label class="ancho">Clave temporal (letras) o RUT<span style="display:flex;gap:8px"><input id="aRut" maxlength="40" placeholder="Al editar, en blanco se mantiene la que tenía" style="flex:1"><button type="button" class="b" id="aGen">Generar</button></span></label>
+      <label class="ancho">Empresa<select id="aEmp"><option value="emporio">Emporio (ve Pedidos y Tareas)</option><option value="avicola">Avícola (solo sus Tareas)</option></select></label>
       <label class="ver ancho"><input type="checkbox" id="aCam" checked> Pedir que cree su propia clave al entrar</label>
       <label class="ver ancho"><input type="checkbox" id="aAdm"> Administrador (ve este panel)</label>
       <div class="adm-bts"><button type="submit" class="b prim" id="aGuardar">Guardar trabajador</button><button type="button" class="b" id="aNuevo">Nuevo</button></div>
@@ -351,13 +362,34 @@ button.p-sku.copiado{background:var(--campo);color:#fff}
   <form class="ing-caja" id="fIngreso" novalidate>
     <img src="https://www.avicolasb.com/img/huevo-sabroso-isotipo.png" alt="" width="64" height="59">
     <h1>SabAPP</h1>
-    <p>Pedidos del Catálogo Sabroso. Ingresa con tu correo y tu clave.</p>
+    <p>Pedidos y tareas. Ingresa con tu correo y tu clave.</p>
     <label>Correo<input id="iCorreo" type="email" autocomplete="username" inputmode="email" maxlength="80"></label>
     <label>Clave<input id="iRut" type="password" autocomplete="current-password" placeholder="Tu clave" maxlength="40"></label>
     <label class="ver"><input type="checkbox" id="iVer"> Mostrar clave</label>
     <p class="ing-msg" id="iMsg" role="alert"></p>
     <button type="submit" class="b prim" id="iBtn">Entrar</button>
   </form>
+</div>
+<div class="ingreso" id="menu" hidden>
+  <div class="ing-caja" role="dialog" aria-modal="true" aria-labelledby="menuTit">
+    <img src="https://www.avicolasb.com/img/huevo-sabroso-isotipo.png" alt="" width="64" height="59">
+    <h1 id="menuTit">SabAPP</h1>
+    <p id="menuTxt">¿Qué quieres ver?</p>
+    <div class="menu-ops">
+      <button type="button" class="b prim" id="menuPedidos">🧾 Pedidos</button>
+      <button type="button" class="b" id="menuTareas">✅ Tareas <b id="menuN"></b></button>
+    </div>
+  </div>
+</div>
+<div class="ingreso" id="pedir" hidden>
+  <div class="ing-caja" role="dialog" aria-modal="true" aria-labelledby="pedTit">
+    <img src="https://www.avicolasb.com/img/huevo-sabroso-isotipo.png" alt="" width="64" height="59">
+    <h1 id="pedTit">Activa los avisos</h1>
+    <p id="pedTxt"></p>
+    <p class="ing-msg" id="pedMsg" role="alert"></p>
+    <button type="button" class="b prim" id="pedActivar">🔔 Activar avisos con sonido</button>
+    <button type="button" class="b" id="pedSeguir" hidden>Entendido</button>
+  </div>
 </div>
 <div class="modal" id="modal" hidden>
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="mTit" aria-describedby="mSub">
@@ -430,7 +462,8 @@ function servidor(fn, args, ok, mal) {
 function mostrarIngreso(msg) {
   clearTimeout(temporizador);
   $('admin').hidden = true; $('bAdmin').hidden = true; $('bClave').hidden = true; $('cambio').hidden = true;
-  $('tareas').hidden = true; $('bTareas').hidden = true;
+  $('tareas').hidden = true; $('bTareas').hidden = true; $('menu').hidden = true; $('pedir').hidden = true; $('bMenu').hidden = true;
+  document.body.classList.remove('solo-tareas'); soloTareas = false;
   $('ingreso').hidden = false; $('iMsg').textContent = msg || '';
   try { $('iCorreo').value = $('iCorreo').value || localStorage.getItem('sabapp-correo') || ''; } catch (e) {}
   ($('iCorreo').value ? $('iRut') : $('iCorreo')).focus();
@@ -459,7 +492,7 @@ function admPintar(l, yo) {
   if (l) admLista = l; if (yo) admYo = yo;
   $('admLista').innerHTML = admLista.length ? admLista.map(function (x) {
     var soy = x.correo === admYo;
-    return '<li><div><b>' + esc(x.nombre) + (x.admin ? '<span class="adm-et">Administrador</span>' : '') + (soy ? '<span class="adm-et">Tú</span>' : '') + '</b><small>' + esc(x.correo)
+    return '<li><div><b>' + esc(x.nombre) + (x.admin ? '<span class="adm-et">Administrador</span>' : '') + '<span class="adm-et' + (x.empresa === 'avicola' ? ' av">Avícola' : '">Emporio') + '</span>' + (soy ? '<span class="adm-et">Tú</span>' : '') + '</b><small>' + esc(x.correo)
       + (x.sesiones ? ' · ' + x.sesiones + ' PC con sesión abierta' : ' · sin sesiones abiertas') + (x.cambiar ? ' · aún no crea su clave' : '') + '</small></div>'
       + '<button type="button" class="b peq" data-aeditar="' + esc(x.correo) + '">Editar</button>'
       + (soy ? '' : '<button type="button" class="b peq' + (admSeguro['r:' + x.correo] ? ' seguro' : '') + '" data-areiniciar="' + esc(x.correo) + '">' + (admSeguro['r:' + x.correo] ? '¿Reiniciar? Toca otra vez' : 'Reiniciar clave') + '</button>')
@@ -481,7 +514,7 @@ function admApi(accion, args, listo) {
     admMsg(e, true);
   }).catch(function () { admMsg('Sin conexión: revisa internet e intenta de nuevo.', true); });
 }
-function admNuevo() { $('aNom').value = ''; $('aCor').value = ''; $('aRut').value = claveTemporal(); $('aCam').checked = true; $('aAdm').checked = false; $('aCor').readOnly = false; $('aGuardar').textContent = 'Guardar trabajador'; }
+function admNuevo() { $('aNom').value = ''; $('aCor').value = ''; $('aRut').value = claveTemporal(); $('aCam').checked = true; $('aAdm').checked = false; $('aEmp').value = 'emporio'; $('aCor').readOnly = false; $('aGuardar').textContent = 'Guardar trabajador'; }
 // Clave temporal fácil de dictar: 10 letras (consonante + vocal)
 function claveTemporal() { var co = 'bcdfghjklmnprstv', vo = 'aeiou', a = new Uint32Array(10), r = ''; crypto.getRandomValues(a); for (var i = 0; i < 5; i++) r += co[a[2 * i] % co.length] + vo[a[2 * i + 1] % vo.length]; return r; }
 $('aGen').addEventListener('click', function () { $('aRut').value = claveTemporal(); $('aCam').checked = true; });
@@ -495,19 +528,19 @@ $('admForm').addEventListener('submit', function (ev) {
   ev.preventDefault();
   var n = $('aNom').value.trim(), c = $('aCor').value.trim(), r = $('aRut').value.trim(), ad = $('aAdm').checked, ca = $('aCam').checked;
   if (!n || !c) { admMsg('Escribe el nombre y el correo.', true); return; }
-  admApi('guardarTrabajador', [n, c, r, ad, ca], function () { admNuevo(); admMsg('Guardado: ' + n + (ad ? ' (administrador)' : '') + (r ? '. Clave' + (ca ? ' temporal' : '') + ' para entrar: ' + r + (ca ? ' (al entrar creará la suya)' : '') : '') + '.'); });
+  admApi('guardarTrabajador', [n, c, r, ad, ca, $('aEmp').value], function () { admNuevo(); admMsg('Guardado: ' + n + (ad ? ' (administrador)' : '') + (r ? '. Clave' + (ca ? ' temporal' : '') + ' para entrar: ' + r + (ca ? ' (al entrar creará la suya)' : '') : '') + '.'); });
 });
 $('admLista').addEventListener('click', function (e) {
   var ed = e.target.closest('[data-aeditar]'), ce = e.target.closest('[data-acerrar]'), qu = e.target.closest('[data-aquitar]');
   if (ed) { var x = admLista.filter(function (t) { return t.correo === ed.dataset.aeditar; })[0]; if (!x) return;
-    $('aNom').value = x.nombre; $('aCor').value = x.correo; $('aCor').readOnly = true; $('aRut').value = ''; $('aAdm').checked = !!x.admin;
+    $('aNom').value = x.nombre; $('aCor').value = x.correo; $('aCor').readOnly = true; $('aRut').value = ''; $('aAdm').checked = !!x.admin; $('aEmp').value = x.empresa === 'avicola' ? 'avicola' : 'emporio';
     $('aGuardar').textContent = 'Guardar cambios'; admMsg('Editando a ' + x.nombre + ': la clave en blanco se mantiene.'); $('aNom').focus(); return; }
   var re = e.target.closest('[data-areiniciar]');
   if (re) { var y = admLista.filter(function (t) { return t.correo === re.dataset.areiniciar; })[0]; if (!y) return;
     if (!admSeguro['r:' + y.correo]) { admSeguro['r:' + y.correo] = true; admPintar(); setTimeout(function () { delete admSeguro['r:' + y.correo]; if (!$('admin').hidden) admPintar(); }, 4000); return; }
     delete admSeguro['r:' + y.correo];
     var tmp = claveTemporal();
-    admApi('guardarTrabajador', [y.nombre, y.correo, tmp, !!y.admin, true], function () { admMsg('Nueva clave temporal de ' + y.nombre + ': ' + tmp + ' (al entrar creará la suya; sus sesiones se cerraron).'); }); return; }
+    admApi('guardarTrabajador', [y.nombre, y.correo, tmp, !!y.admin, true, y.empresa], function () { admMsg('Nueva clave temporal de ' + y.nombre + ': ' + tmp + ' (al entrar creará la suya; sus sesiones se cerraron).'); }); return; }
   if (ce) { admApi('cerrarSesiones', [ce.dataset.acerrar], function () { admMsg('Listo: se cerraron sus sesiones en los otros PC.'); }); return; }
   if (qu) { var k = qu.dataset.aquitar;
     if (!admSeguro[k]) { admSeguro[k] = true; admPintar(); setTimeout(function () { delete admSeguro[k]; if (!$('admin').hidden) admPintar(); }, 4000); return; }
@@ -555,11 +588,12 @@ $('bSalir').addEventListener('click', function () {
 
 /* ---------- Mis tareas (solo en www.avicolasb.com/sabapp): las crea el Centro de Mando de David ---------- */
 var CLAVE_AVISOS = 'BI0QWMSbvmP7d7THQKuy6Uvgd6UmYBFBvyETYkI-eMof0Y8lG43JxFZY5GmmD6w1TL9AkZCpzwrS2OR60XyprQU'; // pública: la privada está solo en el PC de David
-var tareas = [];
+var tareas = [], soloTareas = false; // soloTareas: usuario de otra empresa (Avícola), que no ve los pedidos del Emporio
 function tarMsg(t, mal) { $('tarMsg').textContent = t || ''; $('tarMsg').className = 'adm-msg' + (mal ? ' mal' : ''); }
 function tarContador(n) {
   n = Number(n) || 0;
   $('bTareas').hidden = false; $('nTareas').textContent = n ? String(n) : ''; $('bTareas').classList.toggle('con', n > 0);
+  $('menuN').textContent = n ? String(n) : '';
   $('bTareas').setAttribute('aria-label', 'Mis tareas' + (n ? ': ' + n + (n === 1 ? ' pendiente' : ' pendientes') : ''));
 }
 function tarFecha(ms) {
@@ -595,12 +629,18 @@ function tarAbrir() {
   api({ accion: 'tareas', token: sesion }).then(function (j) { tarRecibir(j); }).catch(function () { tarMsg('Sin conexión. Intenta de nuevo.', true); });
   $('tarCerrar').focus();
 }
-function tarCerrar() { $('tareas').hidden = true; $('bTareas').focus(); }
+function tarCerrar() { if (soloTareas) return; $('tareas').hidden = true; $('bTareas').focus(); }
+// Menú de entrada: Pedidos o Tareas
+function menuAbrir() { if (soloTareas) return; $('tareas').hidden = true; $('menu').hidden = false; $('menuPedidos').focus(); }
+$('bMenu').addEventListener('click', menuAbrir);
+$('menuPedidos').addEventListener('click', function () { $('menu').hidden = true; $('bMenu').focus(); });
+$('menuTareas').addEventListener('click', function () { $('menu').hidden = true; tarAbrir(); });
 $('bTareas').addEventListener('click', tarAbrir);
 $('tarCerrar').addEventListener('click', tarCerrar);
 $('tareas').addEventListener('click', function (e) { if (e.target === $('tareas')) tarCerrar(); });
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;
+  if (!$('pedir').hidden || !$('menu').hidden) return;
   if (!$('leccion').hidden) lecCerrar(); else if (!$('tareas').hidden) tarCerrar();
 });
 $('tarLista').addEventListener('click', function (e) {
@@ -697,9 +737,37 @@ $('tarAvisos').addEventListener('click', function () {
 });
 // Al entrar: abre las tareas si se llegó desde un aviso o un correo, y renueva en silencio el aviso de este equipo.
 function tarAlEntrar() {
-  if (/[?&]tareas=1/.test(location.search)) { try { history.replaceState(null, '', location.pathname); } catch (e) {} tarAbrir(); }
+  var directo = /[?&]tareas=1/.test(location.search);
+  if (directo) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+  if (soloTareas || directo) tarAbrir(); else menuAbrir();
   if (tarAvisosPosibles() && Notification.permission === 'granted') tarSuscribir().catch(function () {});
+  pedirAvisos();
 }
+// Al entrar, cada persona debe activar los avisos con sonido en su equipo (el navegador exige que lo haga ella con un toque).
+function pedirAvisos() {
+  var iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  var instalada = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  var t = '', puede = false;
+  if (iphone && !instalada) t = 'Para que el iPhone suene cuando te llegue una tarea: abre SabAPP en Safari, toca Compartir → «Agregar a inicio» y entra desde ese ícono. Ahí podrás activar los avisos.';
+  else if (!tarAvisosPosibles()) return;
+  else if (Notification.permission === 'denied') t = 'Los avisos están bloqueados para SabAPP en este equipo. Actívalos en los ajustes de notificaciones y vuelve a entrar.';
+  else if (Notification.permission === 'default') { t = 'Para que este equipo suene cuando te llegue una tarea, aunque SabAPP esté cerrada, activa los avisos.'; puede = true; }
+  else return; // ya están activados
+  if (!puede) { try { if (sessionStorage.getItem('sabapp-pedir')) return; sessionStorage.setItem('sabapp-pedir', '1'); } catch (e) {} }
+  $('pedTxt').textContent = t; $('pedMsg').textContent = ''; $('pedActivar').hidden = !puede; $('pedSeguir').hidden = puede; $('pedSeguir').textContent = 'Entendido';
+  $('pedir').hidden = false; (puede ? $('pedActivar') : $('pedSeguir')).focus();
+}
+$('pedSeguir').addEventListener('click', function () { $('pedir').hidden = true; });
+$('pedActivar').addEventListener('click', function () {
+  if (!soloTareas && !sonidoOn) $('bSonido').click(); // el mismo toque deja listo el sonido de los pedidos
+  $('pedActivar').disabled = true; $('pedMsg').textContent = '';
+  Notification.requestPermission().then(function (p) {
+    $('pedActivar').disabled = false;
+    if (p !== 'granted') { $('pedMsg').textContent = 'No diste permiso: sin avisos no sabrás cuando te llegue una tarea.'; $('pedSeguir').textContent = 'Seguir sin avisos por ahora'; $('pedSeguir').hidden = false; return; }
+    try { localStorage.removeItem('sabapp-aviso'); } catch (e) {}
+    return tarSuscribir().then(function () { $('pedir').hidden = true; avisar('Avisos activados en este equipo.'); });
+  }).catch(function (e) { $('pedActivar').disabled = false; $('pedMsg').textContent = 'No se pudieron activar: ' + (e && e.message || e); $('pedSeguir').textContent = 'Seguir sin avisos por ahora'; $('pedSeguir').hidden = false; });
+});
 
 function cargar() {
   servidor('panelDatos', [], function (d) { recibir(d); estadoConexion(true); }, function (e) { estadoConexion(false, e); });
@@ -707,11 +775,21 @@ function cargar() {
 function programar() { clearTimeout(temporizador); temporizador = setTimeout(function () { cargar(); programar(); }, CADA); }
 
 function recibir(d) {
-  if (MODO_API) { $('bAdmin').hidden = !d.admin; $('bClave').hidden = false; tarContador(d.tareasPend); }
-  var primera = !datos;
+  var primera = !datos, antes = datos ? datos.tareasPend : -1;
+  if (MODO_API) {
+    soloTareas = !!d.soloTareas; document.body.classList.toggle('solo-tareas', soloTareas);
+    var logo = document.querySelector('.marca img'); // el logo del Emporio no corresponde a quien es de otra empresa
+    if (logo && soloTareas && !logo.dataset.emporio) { logo.dataset.emporio = logo.src; logo.src = 'https://www.avicolasb.com/img/huevo-sabroso-isotipo.png'; logo.alt = 'Avícola El Huevo Sabroso'; logo.width = 48; }
+    else if (logo && !soloTareas && logo.dataset.emporio) { logo.src = logo.dataset.emporio; logo.alt = 'Emporio Sabroso'; logo.width = 150; delete logo.dataset.emporio; }
+    $('bAdmin').hidden = !d.admin || soloTareas; $('bClave').hidden = false; $('bMenu').hidden = soloTareas; tarContador(d.tareasPend);
+  }
   if (MODO_API && primera) tarAlEntrar();
   datos = d;
   $('usuario').textContent = d.usuario;
+  if (soloTareas) { // sin pedidos: solo se mantiene al día la lista de tareas
+    if (!primera && d.tareasPend !== antes) api({ accion: 'tareas', token: sesion }).then(function (j) { tarRecibir(j); }).catch(function () {});
+    return;
+  }
   var cods = d.pedidos.map(function (p) { return p.codigo; });
   if (vistos === null) vistos = cods.slice(); // primera vez en este PC: lo que ya existía no se anuncia
   var llegados = d.pedidos.filter(function (p) { return vistos.indexOf(p.codigo) < 0; });

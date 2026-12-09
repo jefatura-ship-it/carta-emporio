@@ -709,8 +709,11 @@ function sesionUsuario_(token) {
   const s = propsJson_('SABAPP_SESIONES')[token];
   if (!s || !(s.vence > Date.now())) return null;
   const u = propsJson_('SABAPP_USUARIOS')[s.correo];
-  return u ? { correo: s.correo, nombre: u.nombre, admin: !!u.admin, cambiar: !!u.cambiar } : null;
+  return u ? { correo: s.correo, nombre: u.nombre, admin: !!u.admin, cambiar: !!u.cambiar, empresa: empresaSabapp_(u.empresa) } : null;
 }
+// Empresa de cada trabajador. Los del Emporio ven Pedidos y Tareas; los de otra empresa, solo sus Tareas (no se mezclan).
+const EMPRESAS_SABAPP = ['emporio', 'avicola'];
+function empresaSabapp_(e) { e = String(e || '').trim().toLowerCase(); return EMPRESAS_SABAPP.indexOf(e) >= 0 ? e : 'emporio'; }
 // Todo lo que pide la página de SabAPP pasa por aquí
 function sabappApi_(d) {
   if (d.accion === 'ingresar') { const r = sabappIngresar_(d.correo, d.clave || d.rut); return { ok: true, token: r.token, nombre: r.nombre, cambiar: r.cambiar }; }
@@ -720,7 +723,13 @@ function sabappApi_(d) {
   if (d.accion === 'cambiarClave') { cambiarClave_(yo.correo, d.actual, d.nueva); return { ok: true }; }
   if (yo.cambiar) return { ok: false, cambiar: true, error: 'Antes de seguir, cree su clave nueva.' };
   const a = Array.isArray(d.args) ? d.args : [];
-  const conRol = function (datos) { datos.admin = yo.admin; datos.correo = yo.correo; return { ok: true, datos: datos }; };
+  const conRol = function (datos) { datos.admin = yo.admin; datos.correo = yo.correo; datos.empresa = yo.empresa; return { ok: true, datos: datos }; };
+  const soloTareas = yo.empresa !== 'emporio'; // los pedidos son del Emporio
+  if (d.accion === 'datos' && soloTareas) {
+    let pend = 0; try { pend = tareasPendientes_(yo.correo); respaldoTareas_(); } catch (err) { /* sigue */ }
+    return conRol({ soloTareas: true, usuario: yo.nombre, pedidos: [], tareasPend: pend });
+  }
+  if (soloTareas && ['cambiar', 'asignar', 'avisado', 'editar', 'juntar', 'stock'].indexOf(d.accion) >= 0) return { ok: false, error: 'Tu usuario es solo de tareas: los pedidos son del Emporio.' };
   if (d.accion === 'datos') {
     const r = conRol(panelDatos_(yo.nombre));
     try { r.datos.tareasPend = tareasPendientes_(yo.correo); respaldoTareas_(); } catch (err) { r.datos.tareasPend = 0; } // las tareas nunca frenan los pedidos
@@ -751,7 +760,7 @@ function sabappApi_(d) {
     if (d.accion === 'quitarTrabajador' && c === yo.correo) throw new Error('No puede quitarse a sí mismo.');
     let lista;
     if (d.accion === 'trabajadores') lista = listaTrabajadores_();
-    if (d.accion === 'guardarTrabajador') lista = guardarTrabajador_(a[0], a[1], a[2], a[3], a[4]);
+    if (d.accion === 'guardarTrabajador') lista = guardarTrabajador_(a[0], a[1], a[2], a[3], a[4], a[5]);
     if (d.accion === 'quitarTrabajador') lista = quitarTrabajador_(a[0]);
     if (d.accion === 'cerrarSesiones') lista = cerrarSesiones_(a[0], d.token);
     return { ok: true, lista: lista, yo: yo.correo };
@@ -777,12 +786,12 @@ function listaTrabajadores_() {
   const u = propsJson_('SABAPP_USUARIOS'), ses = propsJson_('SABAPP_SESIONES'), ahora = Date.now();
   return Object.keys(u).map(function (c) {
     const abiertas = Object.keys(ses).filter(function (t) { return ses[t].correo === c && ses[t].vence > ahora; }).length;
-    return { correo: c, nombre: u[c].nombre, admin: !!u[c].admin, cambiar: !!u[c].cambiar, sesiones: abiertas };
+    return { correo: c, nombre: u[c].nombre, admin: !!u[c].admin, cambiar: !!u[c].cambiar, sesiones: abiertas, empresa: empresaSabapp_(u[c].empresa) };
   }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre); });
 }
 // Crea o actualiza un trabajador. Al editar, la clave puede quedar en blanco (se mantiene la que tenía).
 // clave: temporal de letras (o un RUT); cambiar: true = al entrar debe crear su propia clave.
-function guardarTrabajador_(nombre, correo, clave, admin, cambiar) {
+function guardarTrabajador_(nombre, correo, clave, admin, cambiar, empresa) {
   const n = String(nombre || '').replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
   const c = correoValido(correo);
   if (n.length < 2) throw new Error('Escriba el nombre del trabajador.');
@@ -798,7 +807,8 @@ function guardarTrabajador_(nombre, correo, clave, admin, cambiar) {
       hash = huellaRut_(c, cn); debeCambiar = cambiar === true; nueva = true;
     }
     if (!hash) throw new Error('Escriba una clave temporal para el trabajador.');
-    u[c] = { nombre: n, hash: hash, alta: antes && antes.alta || Date.now(), admin: admin === true, cambiar: debeCambiar };
+    // empresa: si no viene, se mantiene la que tenía (los que ya existían son del Emporio)
+    u[c] = { nombre: n, hash: hash, alta: antes && antes.alta || Date.now(), admin: admin === true, cambiar: debeCambiar, empresa: empresaSabapp_(empresa || antes && antes.empresa) };
     guardarJson_('SABAPP_USUARIOS', u);
     if (nueva && antes) { // clave reiniciada: se cierran sus sesiones abiertas
       const ses = propsJson_('SABAPP_SESIONES');
@@ -1691,12 +1701,58 @@ function mandoApi_(d) {
   if (d.accion === 'estado') { respaldoTareas_(); return { ok: true, trabajadores: mandoTrabajadores_(), tareas: filasTareas_().slice(-300).map(tareaDeFila_), capacitaciones: filasCapac_().slice(-400).map(capacDeFila_) }; }
   if (d.accion === 'crear') return { ok: true, creadas: crearTareas_(d) };
   if (d.accion === 'anular') { cambiarTarea_(d.codigo, null, function (f) { f[CT['Estado'] - 1] = 'Anulada'; }); return { ok: true }; }
+  if (d.accion === 'invitar') return { ok: true, invitado: invitarTrabajador_(d) };
   if (d.accion === 'quitarAviso') { quitarAviso_(normCorreo_(d.correo), String(d.endpoint || '')); return { ok: true }; }
   return { ok: false, error: 'Acción no válida.' };
 }
 function mandoTrabajadores_() {
   const u = propsJson_('SABAPP_USUARIOS');
-  return Object.keys(u).sort().map(function (c) { return { correo: c, nombre: u[c].nombre, avisos: avisosDe_(c) }; });
+  return Object.keys(u).sort().map(function (c) { return { correo: c, nombre: u[c].nombre, avisos: avisosDe_(c), empresa: empresaSabapp_(u[c].empresa), cambiar: !!u[c].cambiar }; });
+}
+// Invitación desde el Centro de Mando: crea el usuario con una clave provisoria hecha al azar aquí mismo (nadie la escribe
+// ni queda guardada en claro) y se la manda por correo a la persona, que debe cambiarla al entrar por primera vez.
+const NOMBRE_EMPRESA_SABAPP = { emporio: 'Emporio Sabroso', avicola: 'Avícola El Huevo Sabroso' };
+function claveProvisoria_() {
+  const letras = 'abcdefghjkmnpqrstuvwxyz', bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid() + Date.now());
+  let c = '';
+  for (let i = 0; i < 10; i++) c += letras.charAt((bytes[i] & 255) % letras.length);
+  return c;
+}
+function invitarTrabajador_(d) {
+  const correo = correoValido(d.correo), empresa = String(d.empresa || '').trim().toLowerCase();
+  if (!correo) throw new Error('El correo no es válido.');
+  if (EMPRESAS_SABAPP.indexOf(empresa) < 0) throw new Error('Falta indicar la empresa de la persona.');
+  const antes = propsJson_('SABAPP_USUARIOS')[correo];
+  if (antes && antes.admin) throw new Error('Ese correo es de un administrador de SabAPP: su clave no se cambia desde aquí.');
+  if (antes && !d.reenviar) throw new Error('Ese correo ya tiene usuario en SabAPP. Para mandarle una clave nueva use «Reenviar invitación».');
+  if (antes && empresaSabapp_(antes.empresa) !== empresa) throw new Error('Ese correo ya está en SabAPP en otra empresa.');
+  if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Hoy no quedan correos disponibles en la cuenta: intente mañana.');
+  const clave = claveProvisoria_();
+  guardarTrabajador_(d.nombre, correo, clave, false, true, empresa);
+  const nombre = propsJson_('SABAPP_USUARIOS')[correo].nombre, deQuien = NOMBRE_EMPRESA_SABAPP[empresa];
+  const ver = empresa === 'emporio' ? 'los pedidos y tus tareas' : 'tus tareas, avisos y recordatorios';
+  try {
+    MailApp.sendEmail({
+      to: correo,
+      name: 'SabAPP · ' + deQuien,
+      subject: 'Tu acceso a SabAPP · ' + deQuien,
+      body: 'Hola ' + nombre + ':\n\nYa tienes usuario en SabAPP, donde verás ' + ver + '.\n\n1. Abre ' + SABAPP_URL + '\n2. Correo: ' + correo + '\n3. Clave provisoria: ' + clave
+        + '\n\nAl entrar por primera vez SabAPP te pedirá cambiar la clave por una tuya (mínimo 6 caracteres). La clave provisoria deja de servir en ese momento.'
+        + '\n\nDespués activa los avisos con sonido cuando SabAPP te lo pida. En el celular conviene agregarla a la pantalla de inicio.\n\nSi no esperabas este correo, avisa a jefatura.',
+      htmlBody: '<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#1c1c1a">'
+        + '<p style="margin:0 0 10px">Hola ' + htmlEsc_(nombre) + ': ya tienes usuario en <b>SabAPP</b>, donde verás ' + ver + '.</p>'
+        + '<p style="margin:14px 0"><a href="' + SABAPP_URL + '" style="display:inline-block;padding:10px 16px;border-radius:10px;background:#1f5f3a;color:#fff;text-decoration:none;font-weight:bold">Abrir SabAPP</a></p>'
+        + '<p style="margin:0 0 4px">Tu correo: <b>' + htmlEsc_(correo) + '</b></p>'
+        + '<p style="margin:0 0 12px">Tu clave provisoria: <b style="font-family:Consolas,monospace;font-size:18px;letter-spacing:1px">' + clave + '</b></p>'
+        + '<p style="margin:0 0 10px"><b>Debes cambiar la clave:</b> al entrar por primera vez SabAPP te pedirá crear una tuya (mínimo 6 caracteres). La provisoria deja de servir en ese momento.</p>'
+        + '<p style="margin:0 0 10px">Después activa los avisos con sonido cuando SabAPP te lo pida. En el celular conviene agregarla a la pantalla de inicio.</p>'
+        + '<p style="margin:14px 0 0;color:#66645c;font-size:13px">Si no esperabas este correo, avisa a jefatura.</p></div>'
+    });
+  } catch (err) {
+    if (!antes) quitarTrabajador_(correo); // sin correo no hay cómo entrar: no se deja un usuario a medias
+    throw new Error('No se pudo enviar el correo a ' + correo + ': ' + String(err && err.message || err).slice(0, 120));
+  }
+  return { correo: correo, nombre: nombre, empresa: empresa };
 }
 function crearTareas_(d) {
   const leccion = d.leccion ? leccionLimpia_(d.leccion) : null; // una capacitación viaja como tarea con su lección
@@ -1819,7 +1875,7 @@ function enviarCorreoTarea_(t) {
   const enlace = SABAPP_URL + '?tareas=1';
   MailApp.sendEmail({
     to: t.correo,
-    name: 'SabAPP · Emporio Sabroso',
+    name: 'SabAPP · ' + NOMBRE_EMPRESA_SABAPP[empresaSabapp_((propsJson_('SABAPP_USUARIOS')[t.correo] || {}).empresa)],
     subject: 'Tienes una tarea: ' + t.tarea,
     body: 'Hola ' + t.nombre + ':\n\nTienes una tarea pendiente en SabAPP.\n\n' + t.tarea + (t.detalle ? '\n' + t.detalle : '') + '\n\nÁbrela aquí: ' + enlace,
     htmlBody: '<div style="font:16px/1.5 Arial,Helvetica,sans-serif;color:#1c1c1a">'
