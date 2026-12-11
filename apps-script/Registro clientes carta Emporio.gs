@@ -1702,12 +1702,54 @@ function mandoApi_(d) {
   if (d.accion === 'crear') return { ok: true, creadas: crearTareas_(d) };
   if (d.accion === 'anular') { cambiarTarea_(d.codigo, null, function (f) { f[CT['Estado'] - 1] = 'Anulada'; }); return { ok: true }; }
   if (d.accion === 'invitar') return { ok: true, invitado: invitarTrabajador_(d) };
+  if (d.accion === 'editarPersona') return { ok: true, persona: mandoEditarPersona_(d) };
+  if (d.accion === 'quitarPersona') return { ok: true, quitada: mandoQuitarPersona_(d) };
   if (d.accion === 'quitarAviso') { quitarAviso_(normCorreo_(d.correo), String(d.endpoint || '')); return { ok: true }; }
   return { ok: false, error: 'Acción no válida.' };
 }
 function mandoTrabajadores_() {
   const u = propsJson_('SABAPP_USUARIOS');
-  return Object.keys(u).sort().map(function (c) { return { correo: c, nombre: u[c].nombre, avisos: avisosDe_(c), empresa: empresaSabapp_(u[c].empresa), cambiar: !!u[c].cambiar }; });
+  return Object.keys(u).sort().map(function (c) { return { correo: c, nombre: u[c].nombre, avisos: avisosDe_(c), empresa: empresaSabapp_(u[c].empresa), cambiar: !!u[c].cambiar, admin: !!u[c].admin }; });
+}
+// Editar el equipo desde el Centro de Mando. El correo no se cambia (la clave va atada a él): para otro correo se quita a
+// la persona y se la invita de nuevo. A los administradores no se les toca desde aquí.
+function mandoPersona_(d) {
+  const correo = normCorreo_(d.correo), u = propsJson_('SABAPP_USUARIOS')[correo];
+  if (!u) throw new Error('Ese correo no tiene usuario en SabAPP.');
+  if (u.admin) throw new Error('Ese correo es de un administrador de SabAPP: no se edita ni se quita desde aquí.');
+  return { correo: correo, u: u };
+}
+function mandoEditarPersona_(d) {
+  const p = mandoPersona_(d);
+  guardarTrabajador_(d.nombre, p.correo, '', false, p.u.cambiar, p.u.empresa); // sin clave: conserva la suya y sus sesiones
+  const nombre = propsJson_('SABAPP_USUARIOS')[p.correo].nombre;
+  const candado = LockService.getScriptLock(); candado.waitLock(20000);
+  try { // sus tareas pendientes muestran el nombre nuevo
+    const hoja = hojaTareas_(), filas = filasTareas_();
+    for (let i = 0; i < filas.length; i++) {
+      if (normCorreo_(filas[i][CT['Para (correo)'] - 1]) !== p.correo || String(filas[i][CT['Estado'] - 1]) !== 'Pendiente') continue;
+      filas[i][CT['Para (nombre)'] - 1] = nombre;
+      hoja.getRange(i + 2, 1, 1, COLUMNAS_TAREAS.length).setValues([filas[i]]);
+    }
+  } finally { candado.releaseLock(); }
+  return { correo: p.correo, nombre: nombre, empresa: empresaSabapp_(p.u.empresa) };
+}
+function mandoQuitarPersona_(d) {
+  const p = mandoPersona_(d);
+  let anuladas = 0;
+  const candado = LockService.getScriptLock(); candado.waitLock(20000);
+  try { // lo que tenía pendiente se anula: nadie más lo va a ver
+    const hoja = hojaTareas_(), filas = filasTareas_();
+    for (let i = 0; i < filas.length; i++) {
+      if (normCorreo_(filas[i][CT['Para (correo)'] - 1]) !== p.correo || String(filas[i][CT['Estado'] - 1]) !== 'Pendiente') continue;
+      filas[i][CT['Estado'] - 1] = 'Anulada';
+      hoja.getRange(i + 2, 1, 1, COLUMNAS_TAREAS.length).setValues([filas[i]]);
+      anuladas++;
+    }
+  } finally { candado.releaseLock(); }
+  PropertiesService.getScriptProperties().deleteProperty(claveAvisos_(p.correo)); // sus celulares dejan de recibir avisos
+  quitarTrabajador_(p.correo); // borra el usuario y cierra sus sesiones
+  return { correo: p.correo, nombre: p.u.nombre, anuladas: anuladas };
 }
 // Invitación desde el Centro de Mando: crea el usuario con una clave provisoria hecha al azar aquí mismo (nadie la escribe
 // ni queda guardada en claro) y se la manda por correo a la persona, que debe cambiarla al entrar por primera vez.

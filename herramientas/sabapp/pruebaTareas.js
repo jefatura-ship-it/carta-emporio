@@ -142,4 +142,19 @@ vm.runInContext("guardarTrabajador_('Jefa Prueba','jefa@prueba.cl','clavesecreta
 ok(!post({ tipo: 'mando', accion: 'invitar', clave, nombre: 'Jefa', correo: 'jefa@prueba.cl', empresa: 'emporio', reenviar: true }).ok, 'la clave de un administrador no se cambia desde el Centro de Mando');
 ctx.MailApp.sendEmail = () => { throw new Error('sin servicio'); };
 ok(!post({ tipo: 'mando', accion: 'invitar', clave, nombre: 'Paz', correo: 'paz@prueba.cl', empresa: 'avicola' }).ok && !JSON.parse(props.SABAPP_USUARIOS)['paz@prueba.cl'], 'si el correo no sale, no queda un usuario a medias');
+// Editar el equipo desde el Centro de Mando: cambiar el nombre y quitar a una persona
+ctx.MailApp.sendEmail = (m) => correos.push(m);
+ok(!post({ tipo: 'mando', accion: 'editarPersona', clave: 'mala'.repeat(10), correo: 'felipe@prueba.cl', nombre: 'Otro' }).ok, 'editar exige la clave del Centro de Mando');
+ok(!post({ tipo: 'mando', accion: 'editarPersona', clave, correo: 'jefa@prueba.cl', nombre: 'Otra' }).ok && !post({ tipo: 'mando', accion: 'quitarPersona', clave, correo: 'jefa@prueba.cl' }).ok, 'a un administrador no se le edita ni se le quita');
+ok(!post({ tipo: 'mando', accion: 'quitarPersona', clave, correo: 'nadie@prueba.cl' }).ok, 'quitar a quien no existe se rechaza');
+const hashAntes = JSON.parse(props.SABAPP_USUARIOS)['felipe@prueba.cl'].hash;
+const tEd = post({ tipo: 'mando', accion: 'crear', clave, para: ['felipe@prueba.cl'], tarea: 'Revisar bebederos', detalle: '' });
+const edP = post({ tipo: 'mando', accion: 'editarPersona', clave, correo: 'Felipe@Prueba.cl', nombre: 'Felipe Contreras' });
+const uFe = JSON.parse(props.SABAPP_USUARIOS)['felipe@prueba.cl'];
+ok(edP.ok && edP.persona.nombre === 'Felipe Contreras' && uFe.hash === hashAntes && uFe.empresa === 'avicola', 'cambia el nombre y conserva clave y empresa: ' + edP.error);
+ok(post({ tipo: 'mando', accion: 'estado', clave }).tareas.find((t) => t.codigo === tEd.creadas[0].codigo).nombre === 'Felipe Contreras', 'sus tareas pendientes muestran el nombre nuevo');
+const quP = post({ tipo: 'mando', accion: 'quitarPersona', clave, correo: 'felipe@prueba.cl' });
+const estP = post({ tipo: 'mando', accion: 'estado', clave });
+ok(quP.ok && quP.quitada.anuladas >= 1 && !JSON.parse(props.SABAPP_USUARIOS)['felipe@prueba.cl'] && !estP.trabajadores.find((t) => t.correo === 'felipe@prueba.cl'), 'quita a la persona: ' + quP.error);
+ok(estP.tareas.find((t) => t.codigo === tEd.creadas[0].codigo).estado === 'Anulada' && JSON.parse(props.SABAPP_USUARIOS)['ana@prueba.cl'], 'sus pendientes quedan anuladas y los demás siguen');
 console.log(process.exitCode ? 'CON FALLAS' : 'TODO BIEN: ' + n + ' comprobaciones');
