@@ -157,4 +157,62 @@ const quP = post({ tipo: 'mando', accion: 'quitarPersona', clave, correo: 'felip
 const estP = post({ tipo: 'mando', accion: 'estado', clave });
 ok(quP.ok && quP.quitada.anuladas >= 1 && !JSON.parse(props.SABAPP_USUARIOS)['felipe@prueba.cl'] && !estP.trabajadores.find((t) => t.correo === 'felipe@prueba.cl'), 'quita a la persona: ' + quP.error);
 ok(estP.tareas.find((t) => t.codigo === tEd.creadas[0].codigo).estado === 'Anulada' && JSON.parse(props.SABAPP_USUARIOS)['ana@prueba.cl'], 'sus pendientes quedan anuladas y los demás siguen');
+// ---------- Tareas entre compañeros y en cadena ----------
+vm.runInContext("guardarTrabajador_('Juan y Dorca','bodega@prueba.cl','clavesecreta5',false,false,'avicola'); guardarTrabajador_('Caro Prueba','caro@prueba.cl','clavesecreta6',false,false,'avicola');", ctx);
+const bod = post({ tipo: 'sabapp', accion: 'ingresar', correo: 'bodega@prueba.cl', clave: 'clavesecreta5' }).token;
+const caro = post({ tipo: 'sabapp', accion: 'ingresar', correo: 'caro@prueba.cl', clave: 'clavesecreta6' }).token;
+const vA = post({ tipo: 'sabapp', accion: 'tareas', token: ana });
+ok(vA.ok && vA.companeros.some((p) => p.correo === 'beto@prueba.cl') && !vA.companeros.some((p) => p.correo === 'caro@prueba.cl' || p.correo === 'ana@prueba.cl' || p.correo === 'jefa@prueba.cl') && vA.quienes.length === 0, 'compañeros: solo los de su empresa, sin ella ni administradores: ' + JSON.stringify(vA.companeros));
+ok(!post({ tipo: 'sabapp', accion: 'tareaDejar', token: ana, args: [{ para: ['caro@prueba.cl'], tarea: 'Hola' }] }).ok, 'no se deja tarea a otra empresa');
+ok(!post({ tipo: 'sabapp', accion: 'tareaDejar', token: ana, args: [{ para: ['ana@prueba.cl'], tarea: 'Hola' }] }).ok, 'no se deja tarea a uno mismo');
+ok(!post({ tipo: 'sabapp', accion: 'tareaDejar', token: ana, args: [{ para: ['beto@prueba.cl'], tarea: '' }] }).ok, 'tarea vacía entre compañeros se rechaza');
+const dj = post({ tipo: 'sabapp', accion: 'tareaDejar', token: ana, args: [{ para: ['beto@prueba.cl'], tarea: 'Reponer bandejas en vitrina' }] });
+ok(dj.ok && dj.creadas === 1 && dj.dejadas.length === 1 && dj.dejadas[0].para === 'Beto Prueba' && dj.dejadas[0].estado === 'Pendiente', 'Ana deja una tarea a Beto: ' + dj.error);
+const codDj = dj.dejadas[0].codigo;
+const vB = post({ tipo: 'sabapp', accion: 'tareas', token: beto });
+ok(vB.tareas.some((t) => t.codigo === codDj && t.origen === 'Ana Prueba'), 'Beto la ve, de parte de Ana');
+const av1 = post({ tipo: 'mando', accion: 'porAvisar', clave });
+ok(av1.ok && av1.tareas.length === 1 && av1.tareas[0].codigo === codDj && av1.tareas[0].de === 'Ana Prueba' && av1.tareas[0].correo === 'beto@prueba.cl' && av1.tareas[0].empresa === 'emporio' && !av1.tareas[0].liberada, 'el Centro de Mando recibe el aviso: ' + JSON.stringify(av1));
+ok(post({ tipo: 'mando', accion: 'porAvisar', clave }).tareas.length === 0, 'el aviso se entrega una sola vez');
+ok(!post({ tipo: 'mando', accion: 'porAvisar', clave: 'x'.repeat(64) }).ok, 'porAvisar exige la clave');
+// Cadena: la segunda parte cuando la primera se termina
+const cad = post({ tipo: 'sabapp', accion: 'tareaDejar', token: ana, args: [{ para: ['beto@prueba.cl'], tarea: 'Avisar al proveedor', despuesDe: codDj }] });
+const codCad = cad.ok && cad.dejadas.find((t) => t.tarea === 'Avisar al proveedor').codigo;
+ok(cad.ok && cad.dejadas.find((t) => t.codigo === codCad).estado === 'En espera', 'tarea en cadena queda en espera: ' + cad.error);
+const vB2 = post({ tipo: 'sabapp', accion: 'tareas', token: beto }).tareas.find((t) => t.codigo === codCad);
+ok(vB2 && vB2.estado === 'En espera' && vB2.espera && vB2.espera.tarea === 'Reponer bandejas en vitrina', 'Beto ve qué está esperando');
+ok(!post({ tipo: 'sabapp', accion: 'tareaHecha', token: beto, args: [codCad, ''] }).ok, 'una tarea en espera no se puede marcar hecha');
+ok(post({ tipo: 'mando', accion: 'porAvisar', clave }).tareas.length === 0, 'en espera no se avisa todavía');
+ok(!post({ tipo: 'sabapp', accion: 'tareaDejar', token: bod, args: [{ para: ['caro@prueba.cl'], tarea: 'x', quien: 'Juan', despuesDe: codDj }] }).ok, 'no se encadena a una tarea ajena');
+ok(post({ tipo: 'sabapp', accion: 'tareaHecha', token: beto, args: [codDj, 'Listo'] }).ok, 'Beto termina la primera');
+ok(post({ tipo: 'sabapp', accion: 'tareas', token: beto }).tareas.find((t) => t.codigo === codCad).estado === 'Pendiente', 'la siguiente pasa a pendiente');
+const av2 = post({ tipo: 'mando', accion: 'porAvisar', clave });
+ok(av2.tareas.length === 1 && av2.tareas[0].codigo === codCad && av2.tareas[0].liberada, 'y se avisa que ya puede partir');
+ok(post({ tipo: 'sabapp', accion: 'tareas', token: ana }).dejadas.find((t) => t.codigo === codDj).comentario === 'Listo', 'Ana ve que la terminaron y el comentario');
+// Anular
+ok(!post({ tipo: 'sabapp', accion: 'tareaAnular', token: beto, args: [codCad] }).ok, 'solo anula quien la dejó');
+ok(post({ tipo: 'sabapp', accion: 'tareaAnular', token: ana, args: [codCad] }).ok && !post({ tipo: 'sabapp', accion: 'tareas', token: beto }).tareas.some((t) => t.codigo === codCad), 'Ana anula la suya y Beto deja de verla');
+ok(!post({ tipo: 'sabapp', accion: 'tareaAnular', token: ana, args: [codDj] }).ok, 'una tarea hecha no se anula');
+// Cuenta compartida: hay que decir quién es
+const vBod = post({ tipo: 'sabapp', accion: 'tareas', token: bod });
+ok(vBod.quienes.join('|') === 'Juan|Dorca' && vBod.companeros.length === 1 && vBod.companeros[0].correo === 'caro@prueba.cl', 'cuenta compartida ofrece los nombres: ' + JSON.stringify(vBod.quienes));
+ok(!post({ tipo: 'sabapp', accion: 'tareaDejar', token: bod, args: [{ para: ['caro@prueba.cl'], tarea: 'Contar cajas' }] }).ok && !post({ tipo: 'sabapp', accion: 'tareaDejar', token: bod, args: [{ para: ['caro@prueba.cl'], tarea: 'Contar cajas', quien: 'Pedro' }] }).ok, 'cuenta compartida exige decir quién es');
+const djB = post({ tipo: 'sabapp', accion: 'tareaDejar', token: bod, args: [{ para: ['caro@prueba.cl'], tarea: 'Contar cajas', quien: 'Dorca' }] });
+ok(djB.ok && post({ tipo: 'sabapp', accion: 'tareas', token: caro }).tareas[0].origen === 'Dorca', 'la tarea queda a nombre de quien la dejó');
+const estF = post({ tipo: 'mando', accion: 'estado', clave }).tareas.find((t) => t.tarea === 'Contar cajas');
+ok(estF.deCorreo === 'bodega@prueba.cl' && estF.deNombre === 'Dorca', 'el Centro de Mando ve quién la dejó');
+// Cadena del Centro de Mando y persona quitada: lo que esperaba no queda trabado
+const m1 = post({ tipo: 'mando', accion: 'crear', clave, para: ['caro@prueba.cl'], tarea: 'Pesar aves' });
+const m2 = post({ tipo: 'mando', accion: 'crear', clave, para: ['bodega@prueba.cl'], tarea: 'Anotar pesos', despuesDe: m1.creadas[0].codigo });
+ok(m2.ok && m2.creadas[0].estado === 'En espera', 'David también puede encadenar: ' + m2.error);
+ok(!post({ tipo: 'mando', accion: 'crear', clave, para: ['ana@prueba.cl'], tarea: 'x', despuesDe: m1.creadas[0].codigo }).ok, 'la cadena no cruza empresas');
+ok(!post({ tipo: 'mando', accion: 'crear', clave, para: ['ana@prueba.cl'], tarea: 'x', despuesDe: 'T-no-existe' }).ok, 'cadena a tarea inexistente se rechaza');
+post({ tipo: 'mando', accion: 'quitarPersona', clave, correo: 'caro@prueba.cl' });
+ok(post({ tipo: 'sabapp', accion: 'tareas', token: bod }).tareas.find((t) => t.codigo === m2.creadas[0].codigo).estado === 'Pendiente', 'si quitan a la persona, lo que esperaba por ella se libera');
+// Límite diario
+let tope = true; for (let i = 0; i < 20; i++) tope = post({ tipo: 'sabapp', accion: 'tareaDejar', token: ana, args: [{ para: ['beto@prueba.cl'], tarea: 'Tarea ' + i }] }).ok;
+ok(!tope, 'hay un máximo de tareas dejadas por día');
+// La hoja antigua (13 columnas) se extiende sola
+hojas.Tareas.f[0] = hojas.Tareas.f[0].slice(0, 13);
+ok(post({ tipo: 'sabapp', accion: 'tareas', token: ana }).ok && hojas.Tareas.f[0].length === 17 && hojas.Tareas.f[0][16] === 'Avisada', 'la hoja con columnas antiguas recibe las nuevas');
 console.log(process.exitCode ? 'CON FALLAS' : 'TODO BIEN: ' + n + ' comprobaciones');

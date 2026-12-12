@@ -516,7 +516,10 @@ function hojaCon(nombre, columnas) {
   const hoja = libro.getSheetByName(nombre) || libro.insertSheet(nombre);
   const actual = hoja.getRange(1, 1, 1, columnas.length).getValues()[0];
   if (actual.join('|') !== columnas.join('|')) {
-    if (hoja.getLastRow() > 1 && actual.some(function (v) { return v !== ''; }))
+    // Columnas nuevas al final: si lo que hay es el comienzo de la lista, solo se agregan los encabezados que faltan.
+    const usados = actual.filter(function (v) { return v !== ''; }).length;
+    const esComienzo = usados > 0 && actual.every(function (v, i) { return i < usados ? v === columnas[i] : v === ''; });
+    if (!esComienzo && hoja.getLastRow() > 1 && actual.some(function (v) { return v !== ''; }))
       throw new Error('La hoja "' + nombre + '" tiene otros encabezados: revisarla antes de usar el script.');
     hoja.getRange(1, 1, 1, columnas.length).setValues([columnas]).setFontWeight('bold');
     hoja.setFrozenRows(1);
@@ -736,8 +739,10 @@ function sabappApi_(d) {
     return r;
   }
   // Mis tareas (cada trabajador ve y cambia solo las suyas)
-  if (d.accion === 'tareas') return { ok: true, tareas: misTareas_(yo.correo, true), avisos: avisosDe_(yo.correo).length };
-  if (d.accion === 'tareaHecha') { tareaHecha_(yo.correo, a[0], a[1]); return { ok: true, tareas: misTareas_(yo.correo, false) }; }
+  if (d.accion === 'tareas') { const r = tareasRespuesta_(yo, true); r.avisos = avisosDe_(yo.correo).length; return r; }
+  if (d.accion === 'tareaHecha') { tareaHecha_(yo.correo, a[0], a[1]); return tareasRespuesta_(yo, false); }
+  if (d.accion === 'tareaDejar') { const r = tareasRespuesta_(yo, false); r.creadas = dejarTarea_(yo, a[0]).length; r.dejadas = tareasDejadas_(yo.correo); return r; }
+  if (d.accion === 'tareaAnular') { tareaAnular_(yo.correo, a[0]); return tareasRespuesta_(yo, false); }
   if (d.accion === 'avisos') { guardarAviso_(yo.correo, a[0]); return { ok: true, avisos: avisosDe_(yo.correo).length }; }
   if (d.accion === 'leccion') return { ok: true, leccion: leccionPara_(yo.correo, a[0]) };
   if (d.accion === 'leccionResponder') { const r = leccionResponder_(yo.correo, a[0], a[1]); r.ok = true; r.tareas = misTareas_(yo.correo, false); return r; }
@@ -1655,7 +1660,7 @@ function panelStock(codigo, decision) {
    como hechas. El aviso al celular (push) lo manda el PC; si la tarea sigue sin verse a los TAREA_CORREO_MIN minutos, este
    script envía un correo de respaldo (sin activadores: lo revisa cuando SabAPP o el PC consultan). */
 const HOJA_TAREAS = 'Tareas';
-const COLUMNAS_TAREAS = ['Código', 'Creada', 'Para (correo)', 'Para (nombre)', 'Tarea', 'Detalle', 'Vence', 'Origen', 'Estado', 'Vista', 'Hecha', 'Correo de respaldo', 'Comentario'];
+const COLUMNAS_TAREAS = ['Código', 'Creada', 'Para (correo)', 'Para (nombre)', 'Tarea', 'Detalle', 'Vence', 'Origen', 'Estado', 'Vista', 'Hecha', 'Correo de respaldo', 'Comentario', 'De (correo)', 'De (nombre)', 'Después de', 'Avisada'];
 const CT = {}; COLUMNAS_TAREAS.forEach(function (nombre, i) { CT[nombre] = i + 1; });
 const TAREA_CORREO_MIN = 30, TAREAS_MAX_ENVIO = 20, AVISOS_POR_PERSONA = 3;
 
@@ -1671,7 +1676,8 @@ function tareaDeFila_(f) {
     nombre: String(f[CT['Para (nombre)'] - 1]), tarea: String(f[CT['Tarea'] - 1]), detalle: String(f[CT['Detalle'] - 1]),
     vence: fechaMs_(f[CT['Vence'] - 1]), origen: String(f[CT['Origen'] - 1]), estado: String(f[CT['Estado'] - 1]),
     vista: fechaMs_(f[CT['Vista'] - 1]), hecha: fechaMs_(f[CT['Hecha'] - 1]), respaldo: fechaMs_(f[CT['Correo de respaldo'] - 1]),
-    comentario: String(f[CT['Comentario'] - 1])
+    comentario: String(f[CT['Comentario'] - 1]),
+    deCorreo: String(f[CT['De (correo)'] - 1] || ''), deNombre: String(f[CT['De (nombre)'] - 1] || ''), despuesDe: String(f[CT['Después de'] - 1] || '')
   };
 }
 
@@ -1700,6 +1706,7 @@ function mandoApi_(d) {
   if (!mandoClaveOk_(d.clave)) { cache.put('mando-fallos', String(fallos + 1), 900); return { ok: false, error: 'La clave del Centro de Mando no coincide.' }; }
   if (d.accion === 'estado') { respaldoTareas_(); return { ok: true, trabajadores: mandoTrabajadores_(), tareas: filasTareas_().slice(-300).map(tareaDeFila_), capacitaciones: filasCapac_().slice(-400).map(capacDeFila_) }; }
   if (d.accion === 'crear') return { ok: true, creadas: crearTareas_(d) };
+  if (d.accion === 'porAvisar') return { ok: true, tareas: mandoPorAvisar_() };
   if (d.accion === 'anular') { cambiarTarea_(d.codigo, null, function (f) { f[CT['Estado'] - 1] = 'Anulada'; }); return { ok: true }; }
   if (d.accion === 'invitar') return { ok: true, invitado: invitarTrabajador_(d) };
   if (d.accion === 'editarPersona') return { ok: true, persona: mandoEditarPersona_(d) };
@@ -1737,15 +1744,19 @@ function mandoEditarPersona_(d) {
 function mandoQuitarPersona_(d) {
   const p = mandoPersona_(d);
   let anuladas = 0;
+  const liberadas = [];
   const candado = LockService.getScriptLock(); candado.waitLock(20000);
   try { // lo que tenía pendiente se anula: nadie más lo va a ver
     const hoja = hojaTareas_(), filas = filasTareas_();
     for (let i = 0; i < filas.length; i++) {
-      if (normCorreo_(filas[i][CT['Para (correo)'] - 1]) !== p.correo || String(filas[i][CT['Estado'] - 1]) !== 'Pendiente') continue;
+      const e = String(filas[i][CT['Estado'] - 1]);
+      if (normCorreo_(filas[i][CT['Para (correo)'] - 1]) !== p.correo || (e !== 'Pendiente' && e !== 'En espera')) continue;
       filas[i][CT['Estado'] - 1] = 'Anulada';
       hoja.getRange(i + 2, 1, 1, COLUMNAS_TAREAS.length).setValues([filas[i]]);
+      liberadas.push(String(filas[i][CT['Código'] - 1]));
       anuladas++;
     }
+    liberarSiguientes_(hoja, filas, liberadas); // lo que esperaba por sus tareas no se queda trabado
   } finally { candado.releaseLock(); }
   PropertiesService.getScriptProperties().deleteProperty(claveAvisos_(p.correo)); // sus celulares dejan de recibir avisos
   quitarTrabajador_(p.correo); // borra el usuario y cierra sus sesiones
@@ -1796,7 +1807,7 @@ function invitarTrabajador_(d) {
   }
   return { correo: correo, nombre: nombre, empresa: empresa };
 }
-function crearTareas_(d) {
+function crearTareas_(d, de) {
   const leccion = d.leccion ? leccionLimpia_(d.leccion) : null; // una capacitación viaja como tarea con su lección
   const tarea = leccion ? textoLargo('Capacitación: ' + leccion.titulo, 140) : textoLargo(d.tarea, 140);
   const detalle = textoLargo(d.detalle, 1200), origen = textoLargo(d.origen, 60) || 'David';
@@ -1807,15 +1818,27 @@ function crearTareas_(d) {
   para.forEach(function (c) { if (!u[c]) throw new Error('No hay un trabajador de SabAPP con el correo ' + c + '.'); });
   const vence = d.vence ? new Date(Number(d.vence)) : '';
   if (vence && isNaN(vence)) throw new Error('La fecha de vencimiento no es válida.');
+  const despuesDe = String(d.despuesDe || '').trim();
   const candado = LockService.getScriptLock(); candado.waitLock(20000);
   try {
     const hoja = hojaTareas_(), ahora = new Date(), dia = Utilities.formatDate(ahora, ZONA, 'yyMMdd');
+    let estado = 'Pendiente';
+    if (despuesDe) { // tarea en cadena: parte cuando la anterior se termina
+      if (leccion) throw new Error('Una capacitación no puede ir en cadena.');
+      const previa = filasTareas_().filter(function (f) { return String(f[CT['Código'] - 1]) === despuesDe; })[0];
+      if (!previa) throw new Error('No se encontró la tarea anterior ' + despuesDe + '.');
+      const ePrevia = String(previa[CT['Estado'] - 1]);
+      if (ePrevia !== 'Pendiente' && ePrevia !== 'En espera') throw new Error('La tarea anterior ya está terminada: deja esta tarea sin cadena.');
+      const duenoPrevia = u[normCorreo_(previa[CT['Para (correo)'] - 1])];
+      para.forEach(function (c) { if (duenoPrevia && empresaSabapp_(duenoPrevia.empresa) !== empresaSabapp_(u[c].empresa)) throw new Error('Las tareas en cadena son de una misma empresa.'); });
+      estado = 'En espera';
+    }
     if (leccion) guardarLeccion_(leccion);
     const creadas = para.map(function (c) {
       const codigo = 'T' + dia + '-' + Utilities.getUuid().slice(0, 5).toUpperCase();
-      hoja.appendRow([codigo, ahora, c, u[c].nombre, tarea, detalle, vence, origen, 'Pendiente', '', '', '', '']);
+      hoja.appendRow([codigo, ahora, c, u[c].nombre, tarea, detalle, vence, origen, estado, '', '', '', '', de ? de.correo : '', de ? textoLargo(de.nombre, 60) : '', despuesDe, '']);
       if (leccion) hojaCapac_().appendRow([codigo, leccion.codigo, textoLargo(leccion.titulo, 120), c, u[c].nombre, ahora, '', '', leccion.preguntas.length, '']);
-      return { codigo: codigo, correo: c, nombre: u[c].nombre, avisos: avisosDe_(c) };
+      return { codigo: codigo, correo: c, nombre: u[c].nombre, avisos: avisosDe_(c), estado: estado };
     });
     return creadas;
   } finally { candado.releaseLock(); }
@@ -1828,12 +1851,98 @@ function cambiarTarea_(codigo, correo, cambio) {
     for (let i = 0; i < filas.length; i++) {
       if (String(filas[i][CT['Código'] - 1]) !== String(codigo)) continue;
       if (correo && normCorreo_(filas[i][CT['Para (correo)'] - 1]) !== correo) break;
+      const antes = String(filas[i][CT['Estado'] - 1]);
       cambio(filas[i]);
       hoja.getRange(i + 2, 1, 1, COLUMNAS_TAREAS.length).setValues([filas[i]]);
+      const ahoraEs = String(filas[i][CT['Estado'] - 1]);
+      if (ahoraEs !== antes && (ahoraEs === 'Hecha' || ahoraEs === 'Anulada')) liberarSiguientes_(hoja, filas, [String(codigo)]);
       return true;
     }
     throw new Error('No se encontró la tarea ' + codigo + '.');
   } finally { candado.releaseLock(); }
+}
+
+// Tareas en cadena: cuando una se termina (o se anula), las que esperaban por ella pasan a pendientes.
+// Se llama con el candado tomado. El aviso al celular lo manda después el Centro de Mando (mandoPorAvisar_).
+function liberarSiguientes_(hoja, filas, codigos) {
+  const ahora = new Date();
+  filas.forEach(function (f, i) {
+    if (String(f[CT['Estado'] - 1]) !== 'En espera' || codigos.indexOf(String(f[CT['Después de'] - 1])) < 0) return;
+    f[CT['Estado'] - 1] = 'Pendiente'; f[CT['Creada'] - 1] = ahora; f[CT['Avisada'] - 1] = '';
+    hoja.getRange(i + 2, 1, 1, COLUMNAS_TAREAS.length).setValues([f]);
+  });
+}
+// Lo que el Centro de Mando debe avisar al celular: tareas que dejó un compañero y tareas en cadena que ya pueden partir.
+// Cada una se entrega una sola vez (queda anotada como avisada antes de devolverla).
+function mandoPorAvisar_() {
+  const falta = function (f) { return String(f[CT['Estado'] - 1]) === 'Pendiente' && !f[CT['Avisada'] - 1] && (f[CT['De (correo)'] - 1] || f[CT['Después de'] - 1]); };
+  if (!filasTareas_().some(falta)) return [];
+  const candado = LockService.getScriptLock(); candado.waitLock(20000);
+  try {
+    const hoja = hojaTareas_(), ahora = new Date(), lista = [];
+    filasTareas_().forEach(function (f, i) {
+      if (!falta(f)) return;
+      hoja.getRange(i + 2, CT['Avisada']).setValue(ahora);
+      const t = tareaDeFila_(f);
+      lista.push({ codigo: t.codigo, correo: normCorreo_(t.correo), nombre: t.nombre, tarea: t.tarea, detalle: t.detalle, de: t.deNombre, deCorreo: t.deCorreo,
+        liberada: !!t.despuesDe, empresa: empresaSabapp_((propsJson_('SABAPP_USUARIOS')[normCorreo_(t.correo)] || {}).empresa), avisos: avisosDe_(normCorreo_(t.correo)) });
+    });
+    return lista;
+  } finally { candado.releaseLock(); }
+}
+
+/* ---------- Tareas entre compañeros: un trabajador le deja una tarea a otro de su misma empresa ---------- */
+const TAREAS_DEJAR_DIA = 20, TAREAS_DEJAR_PARA = 5;
+function companerosDe_(yo) {
+  const u = propsJson_('SABAPP_USUARIOS');
+  return Object.keys(u).filter(function (c) { return c !== yo.correo && !u[c].admin && empresaSabapp_(u[c].empresa) === yo.empresa; })
+    .map(function (c) { return { correo: c, nombre: u[c].nombre }; }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre); });
+}
+// Una cuenta compartida («Juan y Dorca») debe decir quién de los dos deja la tarea.
+function quienesDe_(nombre) {
+  const p = String(nombre || '').split(/\s+y\s+/i).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+  return p.length > 1 ? p : [];
+}
+function dejarTarea_(yo, p) {
+  p = p || {};
+  const permitidos = companerosDe_(yo).map(function (x) { return x.correo; });
+  const para = (Array.isArray(p.para) ? p.para : []).map(normCorreo_).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
+  if (!para.length || para.length > TAREAS_DEJAR_PARA) throw new Error('Elige entre 1 y ' + TAREAS_DEJAR_PARA + ' compañeros.');
+  para.forEach(function (c) { if (permitidos.indexOf(c) < 0) throw new Error('Solo puedes dejar tareas a compañeros de tu mismo equipo.'); });
+  const quienes = quienesDe_(yo.nombre);
+  let nombre = yo.nombre;
+  if (quienes.length) {
+    nombre = String(p.quien || '').trim();
+    if (quienes.indexOf(nombre) < 0) throw new Error('Indica quién eres: esta cuenta la comparten ' + quienes.join(' y ') + '.');
+  }
+  const filas = filasTareas_(), desde = Date.now() - 86400000;
+  const hoy = filas.filter(function (f) { return normCorreo_(f[CT['De (correo)'] - 1]) === yo.correo && fechaMs_(f[CT['Creada'] - 1]) > desde; }).length;
+  if (hoy + para.length > TAREAS_DEJAR_DIA) throw new Error('Ya dejaste muchas tareas hoy (máximo ' + TAREAS_DEJAR_DIA + ' al día).');
+  const despuesDe = String(p.despuesDe || '').trim();
+  if (despuesDe && !filas.some(function (f) { // solo se encadena a una tarea propia: una que tengo o una que dejé
+    return String(f[CT['Código'] - 1]) === despuesDe && (normCorreo_(f[CT['Para (correo)'] - 1]) === yo.correo || normCorreo_(f[CT['De (correo)'] - 1]) === yo.correo);
+  })) throw new Error('Solo puedes encadenar a una tarea tuya o a una que tú dejaste.');
+  return crearTareas_({ para: para, tarea: p.tarea, detalle: p.detalle, vence: p.vence, origen: nombre, despuesDe: despuesDe }, { correo: yo.correo, nombre: nombre });
+}
+// Lo que dejé a otros: pendientes, en espera y lo terminado en los últimos 7 días.
+function tareasDejadas_(correo) {
+  const desde = Date.now() - 7 * 86400000;
+  return filasTareas_().map(tareaDeFila_).filter(function (t) {
+    return normCorreo_(t.deCorreo) === correo && (t.estado === 'Pendiente' || t.estado === 'En espera' || (t.estado === 'Hecha' && t.hecha > desde));
+  }).map(function (t) {
+    return { codigo: t.codigo, creada: t.creada, tarea: t.tarea, para: t.nombre, vence: t.vence, estado: t.estado, vista: t.vista, hecha: t.hecha, comentario: t.comentario, despuesDe: t.despuesDe };
+  });
+}
+function tareaAnular_(correo, codigo) {
+  cambiarTarea_(codigo, null, function (f) {
+    if (normCorreo_(f[CT['De (correo)'] - 1]) !== correo) throw new Error('Solo puedes anular una tarea que dejaste tú.');
+    const e = String(f[CT['Estado'] - 1]);
+    if (e !== 'Pendiente' && e !== 'En espera') throw new Error('Esa tarea ya no está pendiente.');
+    f[CT['Estado'] - 1] = 'Anulada';
+  });
+}
+function tareasRespuesta_(yo, marcar) {
+  return { ok: true, tareas: misTareas_(yo.correo, marcar), dejadas: tareasDejadas_(yo.correo), companeros: companerosDe_(yo), quienes: quienesDe_(yo.nombre) };
 }
 
 // Lo que ve cada trabajador: sus pendientes y lo que hizo en los últimos 7 días. Al abrirlas quedan como vistas.
@@ -1853,11 +1962,13 @@ function misTareas_(correo, marcarVistas) {
   }
   const capac = {}; // tareas que son una capacitación
   filasCapac_().forEach(function (f) { if (normCorreo_(f[3]) === correo) capac[String(f[0])] = capacDeFila_(f); });
-  return filas.map(tareaDeFila_).filter(function (t) {
-    return normCorreo_(t.correo) === correo && (t.estado === 'Pendiente' || (t.estado === 'Hecha' && t.hecha > desde));
+  const todas = filas.map(tareaDeFila_), porCodigo = {};
+  todas.forEach(function (t) { porCodigo[t.codigo] = t; });
+  return todas.filter(function (t) {
+    return normCorreo_(t.correo) === correo && (t.estado === 'Pendiente' || t.estado === 'En espera' || (t.estado === 'Hecha' && t.hecha > desde));
   }).map(function (t) {
-    const c = capac[t.codigo];
-    return { codigo: t.codigo, creada: t.creada, tarea: t.tarea, detalle: t.detalle, vence: t.vence, origen: t.origen, estado: t.estado, hecha: t.hecha, comentario: t.comentario,
+    const c = capac[t.codigo], previa = t.estado === 'En espera' ? porCodigo[t.despuesDe] : null;
+    return { espera: previa ? { tarea: previa.tarea, nombre: previa.nombre } : null, codigo: t.codigo, creada: t.creada, tarea: t.tarea, detalle: t.detalle, vence: t.vence, origen: t.origen, estado: t.estado, hecha: t.hecha, comentario: t.comentario,
       leccion: c ? { titulo: c.titulo, buenas: c.buenas, total: c.total, completada: c.completada } : null };
   });
 }

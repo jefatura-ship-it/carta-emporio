@@ -205,6 +205,7 @@ body.en-tareas #tareas{top:var(--alto-barra,64px);background:var(--papel);z-inde
 #tarAvisos[hidden]{display:none}
 #bTareas.con{border-color:#fff;background:#fff;color:var(--campo)}
 #nTareas:not(:empty){display:inline-block;min-width:22px;margin-left:8px;padding:0 6px;border-radius:999px;background:var(--sol);color:#fff;text-align:center}
+.tar-dejar{display:grid;gap:10px}.tar-dejar label{display:grid;gap:4px;font-weight:600}.tar-dejar input:not([type=checkbox]),.tar-dejar select,.tar-dejar textarea{font:inherit;padding:10px;border:1px solid #8a8a8a;border-radius:8px;min-height:44px;width:100%;box-sizing:border-box}.tar-dejar fieldset{border:1px solid #8a8a8a;border-radius:8px;padding:8px 10px;margin:0}.tar-dejar .tar-op{display:flex;align-items:center;gap:8px;font-weight:400;min-height:40px}.tar-dejar .tar-op input{width:22px;height:22px}.tar-lista li.espera{opacity:.8;border-style:dashed}
 .tar-lista{margin:0;padding:0;list-style:none}
 .tar-lista li{margin:10px 0;padding:12px 14px;border:1.5px solid var(--linea);border-left:6px solid var(--sol);border-radius:12px;background:#fff}
 .tar-lista li.hecha{border-left-color:var(--campo-2);background:var(--papel)}
@@ -340,6 +341,20 @@ body.en-tareas #tareas{top:var(--alto-barra,64px);background:var(--papel);z-inde
     <div class="adm-cab"><h2 id="tarTit" tabindex="-1">✅ Mis tareas</h2><button type="button" class="b" id="tarCerrar">Cerrar</button></div>
     <p class="adm-msg" id="tarMsg" role="status" aria-live="polite"></p>
     <ul class="tar-lista" id="tarLista"></ul>
+    <div id="tarDejarCaja" hidden>
+      <h3>Dejar una tarea a un compañero</h3>
+      <form id="tarDejar" class="tar-dejar">
+        <label id="tarQuienCaja" hidden>¿Quién eres? <select id="tarQuien"></select></label>
+        <fieldset><legend>¿Para quién?</legend><div id="tarPara"></div></fieldset>
+        <label>Tarea <input id="tarTexto" maxlength="200" required autocomplete="off"></label>
+        <label>Detalle (opcional) <textarea id="tarDetalle" maxlength="1000" rows="2"></textarea></label>
+        <label>Para cuándo (opcional) <input id="tarVence" type="datetime-local"></label>
+        <label>Empieza cuando se termine (opcional) <select id="tarDespues"></select></label>
+        <button type="submit" class="b prim" id="tarDejarBtn">Dejar tarea</button>
+      </form>
+      <h3>Tareas que dejé</h3>
+      <ul class="tar-lista" id="tarDejadas"></ul>
+    </div>
     <h3>Avisos en este equipo</h3>
     <p class="tar-avisos" id="tarAvisosTxt"></p>
     <p><button type="button" class="b prim" id="tarAvisos" hidden>🔔 Activar avisos</button></p>
@@ -613,6 +628,7 @@ function tarFecha(ms) {
 }
 function tarPintar() {
   var pend = tareas.filter(function (t) { return t.estado === 'Pendiente'; }), hechas = tareas.filter(function (t) { return t.estado === 'Hecha'; });
+  var espera = tareas.filter(function (t) { return t.estado === 'En espera'; });
   pend.sort(function (a, b) { return (a.vence || 9e15) - (b.vence || 9e15) || a.creada - b.creada; });
   hechas.sort(function (a, b) { return b.hecha - a.hecha; });
   var h = pend.map(function (t) {
@@ -624,6 +640,11 @@ function tarPintar() {
       + '<button type="button" class="b prim" data-hecha="' + esc(t.codigo) + '">✔ Hecha</button></div></li>');
   }).join('');
   if (!pend.length) h = '<li class="tar-vacio">No tienes tareas pendientes.</li>';
+  h += espera.map(function (t) {
+    return '<li class="espera"><b>⏳ ' + esc(t.tarea) + '</b>' + (t.detalle ? '<p>' + esc(t.detalle) + '</p>' : '')
+      + '<small>En espera: empieza cuando ' + (t.espera ? esc(t.espera.nombre) + ' termine «' + esc(t.espera.tarea) + '»' : 'se termine la tarea anterior') + '</small>'
+      + '<small>De ' + esc(t.origen) + '</small></li>';
+  }).join('');
   h += hechas.map(function (t) {
     return '<li class="hecha"><b>✔ ' + esc(t.tarea) + '</b>' + (t.comentario ? '<p>' + esc(t.comentario) + '</p>' : '') + '<small>Hecha: ' + esc(tarFecha(t.hecha)) + '</small>'
       + (t.leccion ? '<div class="tar-acc"><button type="button" class="b" data-leccion="' + esc(t.codigo) + '">Ver de nuevo</button></div>' : '') + '</li>';
@@ -631,8 +652,39 @@ function tarPintar() {
   $('tarLista').innerHTML = h;
   tarContador(pend.length);
 }
+// Tareas entre compañeros: formulario para dejar una tarea y lista de las que dejé.
+var tarEquipo = { companeros: [], quienes: [], dejadas: [] };
+function tarDejarPintar() {
+  var c = tarEquipo.companeros, d = tarEquipo.dejadas;
+  $('tarDejarCaja').hidden = !c.length;
+  if (!c.length) return;
+  var marcados = {};
+  Array.prototype.forEach.call($('tarPara').querySelectorAll('input:checked'), function (x) { marcados[x.value] = 1; });
+  $('tarPara').innerHTML = c.map(function (p) {
+    return '<label class="tar-op"><input type="checkbox" value="' + esc(p.correo) + '"' + (marcados[p.correo] ? ' checked' : '') + '> ' + esc(p.nombre) + '</label>';
+  }).join('');
+  $('tarQuienCaja').hidden = !tarEquipo.quienes.length;
+  var q = $('tarQuien').value;
+  $('tarQuien').innerHTML = '<option value="">Elige…</option>' + tarEquipo.quienes.map(function (n) { return '<option' + (n === q ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+  var abiertas = tareas.filter(function (t) { return (t.estado === 'Pendiente' || t.estado === 'En espera') && !t.leccion; }).map(function (t) { return { codigo: t.codigo, texto: 'Mía: ' + t.tarea }; })
+    .concat(d.filter(function (t) { return t.estado === 'Pendiente' || t.estado === 'En espera'; }).map(function (t) { return { codigo: t.codigo, texto: t.para + ': ' + t.tarea }; }));
+  var antes = $('tarDespues').value;
+  $('tarDespues').innerHTML = '<option value="">No, empieza ahora</option>' + abiertas.map(function (t) {
+    return '<option value="' + esc(t.codigo) + '"' + (t.codigo === antes ? ' selected' : '') + '>' + esc(t.texto.slice(0, 70)) + '</option>';
+  }).join('');
+  $('tarDejadas').innerHTML = d.length ? d.slice().sort(function (a, b) { return b.creada - a.creada; }).map(function (t) {
+    var abierta = t.estado === 'Pendiente' || t.estado === 'En espera';
+    var estado = t.estado === 'Hecha' ? '✔ Hecha: ' + tarFecha(t.hecha) : t.estado === 'En espera' ? '⏳ En espera de otra tarea' : (t.vista ? 'Pendiente (ya la vio)' : 'Pendiente (aún no la ve)');
+    return '<li class="' + (t.estado === 'Hecha' ? 'hecha' : '') + '"><b>' + esc(t.tarea) + '</b><small>Para ' + esc(t.para) + ' · ' + esc(estado) + '</small>'
+      + (t.comentario ? '<p>' + esc(t.comentario) + '</p>' : '')
+      + (abierta ? '<div class="tar-acc"><button type="button" class="b" data-anular="' + esc(t.codigo) + '">Anular</button></div>' : '') + '</li>';
+  }).join('') : '<li class="tar-vacio">No has dejado tareas.</li>';
+}
 function tarRecibir(j, texto) {
-  if (j && j.ok) { tareas = j.tareas || []; tarPintar(); tarMsg(texto || ''); if ('avisos' in j) tarAvisos(j.avisos); }
+  if (j && j.ok) {
+    tareas = j.tareas || []; tarPintar(); tarMsg(texto || ''); if ('avisos' in j) tarAvisos(j.avisos);
+    if (j.companeros) { tarEquipo = { companeros: j.companeros, quienes: j.quienes || [], dejadas: j.dejadas || [] }; tarDejarPintar(); }
+  }
   else if (j && j.cambiar) { $('tareas').hidden = true; mostrarCambio(true); }
   else tarMsg(j && j.error || 'Sin respuesta', true);
 }
@@ -664,6 +716,28 @@ $('tarLista').addEventListener('click', function (e) {
   var nota = b.parentNode.querySelector('input').value;
   api({ accion: 'tareaHecha', token: sesion, args: [b.getAttribute('data-hecha'), nota] })
     .then(function (j) { tarRecibir(j, 'Tarea marcada como hecha.'); if (!(j && j.ok)) b.disabled = false; })
+    .catch(function () { b.disabled = false; tarMsg('Sin conexión. Intenta de nuevo.', true); });
+});
+$('tarDejar').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var para = Array.prototype.map.call($('tarPara').querySelectorAll('input:checked'), function (x) { return x.value; });
+  if (!para.length) { tarMsg('Elige al menos un compañero.', true); return; }
+  if (tarEquipo.quienes.length && !$('tarQuien').value) { tarMsg('Indica quién eres.', true); $('tarQuien').focus(); return; }
+  var v = $('tarVence').value, b = $('tarDejarBtn');
+  b.disabled = true; tarMsg('Guardando…');
+  api({ accion: 'tareaDejar', token: sesion, args: [{ para: para, tarea: $('tarTexto').value, detalle: $('tarDetalle').value, vence: v ? new Date(v).getTime() : '', despuesDe: $('tarDespues').value, quien: $('tarQuien').value }] })
+    .then(function (j) {
+      b.disabled = false;
+      if (j && j.ok) { $('tarTexto').value = ''; $('tarDetalle').value = ''; $('tarVence').value = ''; $('tarDespues').value = ''; Array.prototype.forEach.call($('tarPara').querySelectorAll('input'), function (x) { x.checked = false; }); }
+      tarRecibir(j, 'Tarea dejada.');
+    }).catch(function () { b.disabled = false; tarMsg('Sin conexión. Intenta de nuevo.', true); });
+});
+$('tarDejadas').addEventListener('click', function (e) {
+  var b = e.target.closest ? e.target.closest('[data-anular]') : null;
+  if (!b || b.disabled || !confirm('¿Anular esta tarea?')) return;
+  b.disabled = true; tarMsg('Guardando…');
+  api({ accion: 'tareaAnular', token: sesion, args: [b.getAttribute('data-anular')] })
+    .then(function (j) { tarRecibir(j, 'Tarea anulada.'); if (!(j && j.ok)) b.disabled = false; })
     .catch(function () { b.disabled = false; tarMsg('Sin conexión. Intenta de nuevo.', true); });
 });
 // Capacitaciones: una lección corta con preguntas de alternativas. La corrección la hace el servidor.
